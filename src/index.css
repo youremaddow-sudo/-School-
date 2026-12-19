@@ -1,0 +1,141 @@
+@import "tailwindcss";
+
+@theme {
+  --color-primary: #0F766E;
+  --color-on-primary: #FFFFFF;
+  --color-primary-container: #CCFBF1;
+  --color-on-primary-container: #003733;
+  --color-primary-hover: #00504A;
+  --color-accent: #F59E0B;
+  --color-on-accent: #2A1700;
+  --color-accent-container: #FEF3C7;
+  --color-on-accent-container: #472A00;
+  --color-surface-canvas: #F8FAFC;
+  --color-surface: #FFFFFF;
+  --color-surface-subtle: #F1F5F9;
+  --color-on-surface: #0F172A;
+  --color-on-surface-muted: #475569;
+  --color-outline: #CBD5E1;
+  --color-outline-variant: #E2E8F0;
+  --color-success: #16A34A;
+  --color-on-success: #272727;
+  --color-success-container: #DCFCE7;
+  --color-on-success-container: #003914;
+  --color-warning: #D97706;
+  --color-on-warning: #2A2A2A;
+  --color-warning-container: #FEF3C7;
+  --color-on-warning-container: #472A00;
+  --color-error: #DC2626;
+  --color-on-error: #FFFFFF;
+  --color-error-container: #FEE2E2;
+  --color-on-error-container: #690005;
+  --color-info: #0284C7;
+  --color-on-info: #131313;
+  --color-info-container: #E0F2FE;
+  --color-on-info-container: #003351;
+
+  --font-display: "Red Hat Text", sans-serif;
+  --font-headline: "Red Hat Text", sans-serif;
+  --font-body: "Instrument Sans", sans-serif;
+  --font-label: "Instrument Sans", sans-serif;
+  --font-mono: "Red Hat Mono", monospace;
+
+  --text-display-md: 2.25rem;
+  --text-display-md--line-height: 2.75rem;
+  --text-display-md--letter-spacing: -0.03em;
+  --text-display-md--font-weight: 700;
+
+  --text-headline-lg: 1.5rem;
+  --text-headline-lg--line-height: 2rem;
+  --text-headline-lg--letter-spacing: -0.015em;
+  --text-headline-lg--font-weight: 700;
+
+  --text-headline-md: 1.25rem;
+  --text-headline-md--line-height: 1.75rem;
+  --text-headline-md--letter-spacing: -0.01em;
+  --text-headline-md--font-weight: 600;
+
+  --text-headline-sm: 1rem;
+  --text-headline-sm--line-height: 1.5rem;
+  --text-headline-sm--font-weight: 600;
+
+  --text-body-lg: 1rem;
+  --text-body-lg--line-height: 1.5rem;
+
+  --text-body-md: 0.875rem;
+  --text-body-md--line-height: 1.25rem;
+
+  --text-body-sm: 0.75rem;
+  --text-body-sm--line-height: 1.125rem;
+
+  --text-label-lg: 0.875rem;
+  --text-label-lg--line-height: 1.25rem;
+  --text-label-lg--font-weight: 600;
+
+  --text-label-md: 0.75rem;
+  --text-label-md--line-height: 1rem;
+  --text-label-md--font-weight: 600;
+
+  --text-label-sm: 0.6875rem;
+  --text-label-sm--line-height: 0.875rem;
+  --text-label-sm--font-weight: 600;
+
+  --text-mono-md: 0.8125rem;
+  --text-mono-md--line-height: 1.125rem;
+  --text-mono-md--font-weight: 500;
+}
+
+@layer base {
+  body {
+    font-family: "Instrument Sans", sans-serif;
+    background-color: #FAF8F4;
+    color: #142320;
+  }
+}
+
+@keyframes drawLine {
+  from {
+    stroke-dashoffset: 1200;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes fadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-draw {
+  stroke-dasharray: 1200;
+  stroke-dashoffset: 0;
+  animation: drawLine 0.9s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.animate-fade {
+  animation: fadeUp 0.35s ease-out;
+}
+
+@media print {
+  .no-print,
+  aside,
+  header {
+    display: none !important;
+  }
+  main {
+    padding: 0 !important;
+    margin: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+  body {
+    background: #ffffff !important;
+  }
+}

@@ -1,0 +1,671 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core Reusable Primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isGoogleVerified() {
+      return isSignedIn() &&
+        request.auth.token.firebase.sign_in_provider == 'google.com' &&
+        request.auth.token.email_verified == true;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function adminConfigExists() {
+      return exists(/databases/$(database)/documents/config/admin);
+    }
+
+    // Admin UID is NEVER hardcoded. It is read dynamically from /config/admin.
+    function isAdmin() {
+      return isGoogleVerified() &&
+        adminConfigExists() &&
+        get(/databases/$(database)/documents/config/admin).data.uid == request.auth.uid;
+    }
+
+    function hasProfile() {
+      return isSignedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function myProfile() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isActiveUser() {
+      return isAdmin() || (hasProfile() && myProfile().status == 'Active');
+    }
+
+    function isTeacher() {
+      return isActiveUser() &&
+        hasProfile() &&
+        myProfile().role == 'teacher' &&
+        myProfile().classId is string &&
+        myProfile().classId.size() >= 1;
+    }
+
+    function isFinance() {
+      return isActiveUser() &&
+        hasProfile() &&
+        myProfile().role == 'finance';
+    }
+
+    function isStudent() {
+      return isActiveUser() &&
+        hasProfile() &&
+        myProfile().role == 'student' &&
+        myProfile().studentId is string &&
+        myProfile().studentId.size() >= 1;
+    }
+
+    function myClassId() {
+      return myProfile().classId;
+    }
+
+    function myStudentId() {
+      return myProfile().studentId;
+    }
+
+    // Entity Validators
+    function isValidAdminConfig(data) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'createdAt']) &&
+        data.uid is string && data.uid == request.auth.uid && isValidId(data.uid) &&
+        data.email is string && data.email == request.auth.token.email && data.email.size() <= 200 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'role', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'username', 'displayName', 'email', 'role', 'status', 'classId', 'studentId', 'subLabel', 'preferredLanguage', 'lastLogin', 'createdAt', 'updatedAt']) &&
+        data.uid is string && data.uid == userId && isValidId(data.uid) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        data.role in ['admin', 'teacher', 'finance', 'student'] &&
+        data.status in ['Active', 'Disabled'] &&
+        (!('username' in data) || (data.username is string && data.username.matches('^[0-9]{6}$'))) &&
+        (!('email' in data) || (data.email is string && data.email.size() <= 200)) &&
+        (!('classId' in data) || (data.classId is string && data.classId.size() <= 64)) &&
+        (!('studentId' in data) || (data.studentId is string && data.studentId.size() <= 128)) &&
+        (!('subLabel' in data) || (data.subLabel is string && data.subLabel.size() <= 120)) &&
+        (!('preferredLanguage' in data) || data.preferredLanguage in ['en', 'so', 'am', 'ar']) &&
+        (!('lastLogin' in data) || (data.lastLogin is string && data.lastLogin.size() <= 60)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPortalAccount(data, accountId) {
+      return data.keys().hasAll(['uid', 'personId', 'fullName', 'roleType', 'subLabel', 'username', 'password', 'status', 'lastLogin', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'personId', 'fullName', 'roleType', 'subLabel', 'username', 'password', 'status', 'classId', 'studentId', 'lastLogin', 'note', 'createdAt', 'updatedAt']) &&
+        data.uid is string && data.uid == accountId && isValidId(data.uid) &&
+        data.personId is string && data.personId.size() >= 1 && data.personId.size() <= 128 &&
+        data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120 &&
+        data.roleType in ['teacher', 'finance', 'student'] &&
+        data.subLabel is string && data.subLabel.size() <= 120 &&
+        data.username is string && data.username.matches('^[0-9]{6}$') &&
+        data.password is string && data.password.size() >= 6 && data.password.size() <= 64 &&
+        data.status in ['Active', 'Disabled'] &&
+        (!('classId' in data) || (data.classId is string && data.classId.size() <= 64)) &&
+        (!('studentId' in data) || (data.studentId is string && data.studentId.size() <= 128)) &&
+        (!('note' in data) || (data.note is string && data.note.size() <= 240)) &&
+        data.lastLogin is string && data.lastLogin.size() <= 60 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidClassDoc(data, classId) {
+      return data.keys().hasAll(['id', 'name', 'shift', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'name', 'shift', 'teacherUid', 'teacherName', 'room', 'createdAt', 'updatedAt']) &&
+        data.id is string && data.id == classId && isValidId(data.id) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 64 &&
+        data.shift in ['Morning', 'Afternoon'] &&
+        (!('teacherUid' in data) || (data.teacherUid is string && data.teacherUid.size() <= 128)) &&
+        (!('teacherName' in data) || (data.teacherName is string && data.teacherName.size() <= 120)) &&
+        (!('room' in data) || (data.room is string && data.room.size() <= 40)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidStudent(data, studentId) {
+      return data.keys().hasAll(['studentId', 'studentCode', 'fullName', 'classId', 'grade', 'shift', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['studentId', 'studentCode', 'fullName', 'classId', 'grade', 'sheetId', 'shift', 'status', 'gender', 'dob', 'guardianName', 'guardianPhone', 'guardianRelation', 'address', 'attendancePct', 'averageScore', 'customFields', 'createdAt', 'updatedAt']) &&
+        data.studentId is string && data.studentId == studentId && isValidId(data.studentId) &&
+        data.studentCode is string && data.studentCode.size() >= 1 && data.studentCode.size() <= 32 &&
+        data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120 &&
+        data.classId is string && isValidId(data.classId) &&
+        data.grade is string && data.grade.size() >= 1 && data.grade.size() <= 40 &&
+        data.shift in ['Morning', 'Afternoon'] &&
+        data.status in ['Active', 'Suspended', 'Transferred', 'Withdrawn'] &&
+        (!('sheetId' in data) || (data.sheetId is string && data.sheetId.size() <= 64)) &&
+        (!('gender' in data) || data.gender in ['Female', 'Male']) &&
+        (!('dob' in data) || (data.dob is string && data.dob.size() <= 32)) &&
+        (!('guardianName' in data) || (data.guardianName is string && data.guardianName.size() <= 120)) &&
+        (!('guardianPhone' in data) || (data.guardianPhone is string && data.guardianPhone.size() <= 40)) &&
+        (!('guardianRelation' in data) || (data.guardianRelation is string && data.guardianRelation.size() <= 40)) &&
+        (!('address' in data) || (data.address is string && data.address.size() <= 240)) &&
+        (!('attendancePct' in data) || (data.attendancePct is number && data.attendancePct >= 0 && data.attendancePct <= 100)) &&
+        (!('averageScore' in data) || (data.averageScore is number && data.averageScore >= 0 && data.averageScore <= 100)) &&
+        (!('customFields' in data) || data.customFields is map) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAttendance(data, recordId) {
+      return data.keys().hasAll(['recordId', 'studentId', 'studentCode', 'fullName', 'classId', 'grade', 'marks', 'updatedAt']) &&
+        data.keys().hasOnly(['recordId', 'studentId', 'studentCode', 'fullName', 'classId', 'grade', 'marks', 'meta', 'updatedBy', 'updatedAt']) &&
+        data.recordId is string && data.recordId == recordId && isValidId(data.recordId) &&
+        data.studentId is string && isValidId(data.studentId) &&
+        data.studentCode is string && data.studentCode.size() >= 1 && data.studentCode.size() <= 32 &&
+        data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120 &&
+        data.classId is string && isValidId(data.classId) &&
+        data.grade is string && data.grade.size() >= 1 && data.grade.size() <= 40 &&
+        data.marks is map &&
+        (!('meta' in data) || data.meta is map) &&
+        (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 128)) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidGradeSheet(data, sheetId) {
+      return data.keys().hasAll(['id', 'name', 'classId', 'className', 'term', 'stage', 'subjects', 'rows', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'name', 'classId', 'className', 'term', 'stage', 'subjects', 'rows', 'updatedBy', 'updatedAt']) &&
+        data.id is string && data.id == sheetId && isValidId(data.id) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.classId is string && isValidId(data.classId) &&
+        data.className is string && data.className.size() >= 1 && data.className.size() <= 64 &&
+        data.term is string && data.term.size() >= 1 && data.term.size() <= 64 &&
+        data.stage in ['Draft', 'Review', 'Approved', 'Published'] &&
+        data.subjects is list &&
+        data.rows is list &&
+        (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 128)) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPublishedMark(data, markId) {
+      return data.keys().hasAll(['id', 'studentId', 'classId', 'sheetId', 'sheetName', 'term', 'entries', 'publishedAt']) &&
+        data.keys().hasOnly(['id', 'studentId', 'classId', 'sheetId', 'sheetName', 'term', 'entries', 'average', 'publishedAt']) &&
+        data.id is string && data.id == markId && isValidId(data.id) &&
+        data.studentId is string && isValidId(data.studentId) &&
+        data.classId is string && isValidId(data.classId) &&
+        data.sheetId is string && isValidId(data.sheetId) &&
+        data.sheetName is string && data.sheetName.size() >= 1 && data.sheetName.size() <= 120 &&
+        data.term is string && data.term.size() >= 1 && data.term.size() <= 64 &&
+        data.entries is list &&
+        (!('average' in data) || (data.average is number && data.average >= 0 && data.average <= 100)) &&
+        data.publishedAt is timestamp;
+    }
+
+    function isValidTimetableSlot(data, slotId) {
+      return data.keys().hasAll(['id', 'day', 'periodId', 'classId', 'className', 'subject', 'teacherId', 'teacherName', 'room', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'day', 'periodId', 'classId', 'className', 'subject', 'teacherId', 'teacherUid', 'teacherName', 'room', 'updatedAt']) &&
+        data.id is string && data.id == slotId && isValidId(data.id) &&
+        data.day in ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] &&
+        data.periodId is string && data.periodId.size() >= 1 && data.periodId.size() <= 16 &&
+        data.classId is string && isValidId(data.classId) &&
+        data.className is string && data.className.size() >= 1 && data.className.size() <= 64 &&
+        data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 64 &&
+        data.teacherId is string && data.teacherId.size() >= 1 && data.teacherId.size() <= 128 &&
+        (!('teacherUid' in data) || (data.teacherUid is string && data.teacherUid.size() <= 128)) &&
+        data.teacherName is string && data.teacherName.size() >= 1 && data.teacherName.size() <= 120 &&
+        data.room is string && data.room.size() <= 40 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAnnouncement(data, announcementId) {
+      return data.keys().hasAll(['id', 'title', 'message', 'audience', 'createdBy', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'title', 'message', 'audience', 'classId', 'createdBy', 'createdAt']) &&
+        data.id is string && data.id == announcementId && isValidId(data.id) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+        data.message is string && data.message.size() >= 1 && data.message.size() <= 2000 &&
+        data.audience in ['all', 'teachers', 'students', 'finance'] &&
+        (!('classId' in data) || (data.classId is string && data.classId.size() <= 64)) &&
+        data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 120 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidFeeRecord(data, feeId) {
+      return data.keys().hasAll(['id', 'studentId', 'studentCode', 'studentName', 'classId', 'grade', 'planLabel', 'totalFee', 'discount', 'fine', 'paidAmount', 'dueAmount', 'lastMethod', 'status', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'studentId', 'studentCode', 'studentName', 'classId', 'grade', 'planLabel', 'totalFee', 'discount', 'fine', 'paidAmount', 'dueAmount', 'lastMethod', 'status', 'updatedAt']) &&
+        data.id is string && data.id == feeId && isValidId(data.id) &&
+        data.studentId is string && isValidId(data.studentId) &&
+        data.studentCode is string && data.studentCode.size() >= 1 && data.studentCode.size() <= 32 &&
+        data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 120 &&
+        data.classId is string && isValidId(data.classId) &&
+        data.grade is string && data.grade.size() >= 1 && data.grade.size() <= 40 &&
+        data.planLabel is string && data.planLabel.size() <= 120 &&
+        data.totalFee is number && data.totalFee >= 0 &&
+        data.discount is number && data.discount >= 0 &&
+        data.fine is number && data.fine >= 0 &&
+        data.paidAmount is number && data.paidAmount >= 0 &&
+        data.dueAmount is number && data.dueAmount >= 0 &&
+        data.lastMethod is string && data.lastMethod.size() <= 64 &&
+        data.status in ['Paid', 'Partial', 'Unpaid'] &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPayment(data, paymentId) {
+      return data.keys().hasAll(['id', 'receiptNo', 'studentId', 'studentName', 'studentCode', 'grade', 'amount', 'method', 'reference', 'dateLabel', 'lineItem', 'discount', 'verified', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'receiptNo', 'studentId', 'studentName', 'studentCode', 'grade', 'classId', 'amount', 'method', 'reference', 'dateLabel', 'lineItem', 'discount', 'verified', 'createdAt']) &&
+        data.id is string && data.id == paymentId && isValidId(data.id) &&
+        data.receiptNo is string && data.receiptNo.size() >= 1 && data.receiptNo.size() <= 40 &&
+        data.studentId is string && isValidId(data.studentId) &&
+        data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 120 &&
+        data.studentCode is string && data.studentCode.size() >= 1 && data.studentCode.size() <= 32 &&
+        data.grade is string && data.grade.size() >= 1 && data.grade.size() <= 40 &&
+        (!('classId' in data) || (data.classId is string && data.classId.size() <= 64)) &&
+        data.amount is number && data.amount > 0 &&
+        data.method is string && data.method.size() <= 80 &&
+        data.reference is string && data.reference.size() <= 80 &&
+        data.dateLabel is string && data.dateLabel.size() <= 80 &&
+        data.lineItem is string && data.lineItem.size() <= 160 &&
+        data.discount is number && data.discount >= 0 &&
+        data.verified is bool &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidExpense(data, expenseId) {
+      return data.keys().hasAll(['id', 'title', 'category', 'vendor', 'amount', 'date', 'method', 'status', 'requestedBy', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'title', 'category', 'vendor', 'amount', 'date', 'method', 'status', 'requestedBy', 'updatedAt']) &&
+        data.id is string && data.id == expenseId && isValidId(data.id) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+        data.category in ['Utilities', 'Supplies', 'Maintenance', 'Transport', 'Events'] &&
+        data.vendor is string && data.vendor.size() <= 120 &&
+        data.amount is number && data.amount >= 0 &&
+        data.date is string && data.date.size() <= 40 &&
+        data.method is string && data.method.size() <= 64 &&
+        data.status in ['Approved', 'Pending'] &&
+        data.requestedBy is string && data.requestedBy.size() <= 120 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSalary(data, salaryId) {
+      return data.keys().hasAll(['id', 'staffId', 'staffName', 'role', 'department', 'netSalary', 'method', 'status', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'staffId', 'staffName', 'role', 'department', 'netSalary', 'method', 'status', 'paidDate', 'updatedAt']) &&
+        data.id is string && data.id == salaryId && isValidId(data.id) &&
+        data.staffId is string && data.staffId.size() <= 128 &&
+        data.staffName is string && data.staffName.size() <= 120 &&
+        data.role is string && data.role.size() <= 80 &&
+        data.department is string && data.department.size() <= 80 &&
+        data.netSalary is number && data.netSalary >= 0 &&
+        data.method is string && data.method.size() <= 64 &&
+        data.status in ['Paid', 'Pending'] &&
+        (!('paidDate' in data) || (data.paidDate is string && data.paidDate.size() <= 40)) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTransaction(data, txId) {
+      return data.keys().hasAll(['id', 'date', 'description', 'category', 'type', 'amount', 'method', 'reference', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'date', 'description', 'category', 'type', 'amount', 'method', 'reference', 'createdAt']) &&
+        data.id is string && data.id == txId && isValidId(data.id) &&
+        data.date is string && data.date.size() <= 40 &&
+        data.description is string && data.description.size() <= 200 &&
+        data.category is string && data.category.size() <= 64 &&
+        data.type in ['Inflow', 'Outflow'] &&
+        data.amount is number && data.amount >= 0 &&
+        data.method is string && data.method.size() <= 64 &&
+        data.reference is string && data.reference.size() <= 80 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidCashierClosing(data, closingId) {
+      return data.keys().hasAll(['id', 'date', 'expectedCash', 'countedCash', 'variance', 'notes', 'closedBy', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'date', 'expectedCash', 'countedCash', 'variance', 'notes', 'closedBy', 'createdAt']) &&
+        data.id is string && data.id == closingId && isValidId(data.id) &&
+        data.date is string && data.date.size() <= 40 &&
+        data.expectedCash is number &&
+        data.countedCash is number &&
+        data.variance is number &&
+        data.notes is string && data.notes.size() <= 500 &&
+        data.closedBy is string && data.closedBy.size() <= 120 &&
+        data.createdAt is timestamp;
+    }
+
+    // ---------------------------------------------------------
+    // 2. First-Time One-Shot Admin Config (LOCKED FOREVER ONCE CREATED)
+    // ---------------------------------------------------------
+    match /config/{configId} {
+      allow get: if isSignedIn() && configId == 'admin';
+      allow list: if false;
+      allow create: if configId == 'admin' &&
+        isGoogleVerified() &&
+        !adminConfigExists() &&
+        isValidAdminConfig(incoming()) &&
+        incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // ---------------------------------------------------------
+    // 3. User Profiles (/users/{userId}) — Role, Class, Status Locked
+    // ---------------------------------------------------------
+    match /users/{userId} {
+      // Users can read their own doc (so disabled users can be signed out cleanly with a clear error)
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      // Only Admin creates teacher/finance/student profiles. First-time Admin creates their own profile after config/admin exists.
+      allow create: if isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (isOwner(userId) && isAdmin() && incoming().role == 'admin' && incoming().status == 'Active')
+        );
+      // Users can NEVER change their own role, classId, status, studentId, username, or uid.
+      allow update: if isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (isOwner(userId) && isActiveUser() &&
+            incoming().role == existing().role &&
+            incoming().status == existing().status &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['preferredLanguage', 'lastLogin', 'updatedAt']))
+        );
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // Admin-only portal credentials / printable card records
+    match /portalAccounts/{accountId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin() && isValidId(accountId) &&
+        isValidPortalAccount(incoming(), accountId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(accountId) &&
+        isValidPortalAccount(incoming(), accountId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(accountId);
+    }
+
+    // ---------------------------------------------------------
+    // 4. Classes (/classes/{classId})
+    // ---------------------------------------------------------
+    match /classes/{classId} {
+      allow get, list: if isActiveUser();
+      allow create: if isAdmin() && isValidId(classId) &&
+        isValidClassDoc(incoming(), classId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(classId) &&
+        isValidClassDoc(incoming(), classId) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(classId);
+    }
+
+    // ---------------------------------------------------------
+    // 5. Students (/students/{studentId}) — NO fee data here!
+    //    Teacher: assigned classId only (read/add/edit/remove).
+    //    Student: own studentId only (read-only).
+    //    Finance: DENIED (finance uses /feeRecords only).
+    // ---------------------------------------------------------
+    match /students/{studentId} {
+      allow get: if isValidId(studentId) && (
+        isAdmin() ||
+        (isTeacher() && existing().classId == myClassId()) ||
+        (isStudent() && existing().studentId == myStudentId())
+      );
+      allow list: if isAdmin() ||
+        (isTeacher() && existing().classId == myClassId()) ||
+        (isStudent() && existing().studentId == myStudentId());
+      allow create: if isValidId(studentId) &&
+        isValidStudent(incoming(), studentId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (isTeacher() && incoming().classId == myClassId())
+        );
+      allow update: if isValidId(studentId) &&
+        isValidStudent(incoming(), studentId) &&
+        incoming().studentId == existing().studentId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (isTeacher() && existing().classId == myClassId() && incoming().classId == myClassId())
+        );
+      allow delete: if isValidId(studentId) && (
+        isAdmin() ||
+        (isTeacher() && existing().classId == myClassId())
+      );
+    }
+
+    // ---------------------------------------------------------
+    // 6. Attendance (/attendance/{recordId})
+    //    Teacher: assigned classId only (read/create/edit).
+    //    Student: own studentId only (read-only).
+    //    Finance: DENIED.
+    // ---------------------------------------------------------
+    match /attendance/{recordId} {
+      allow get: if isValidId(recordId) && (
+        isAdmin() ||
+        (isTeacher() && existing().classId == myClassId()) ||
+        (isStudent() && existing().studentId == myStudentId())
+      );
+      allow list: if isAdmin() ||
+        (isTeacher() && existing().classId == myClassId()) ||
+        (isStudent() && existing().studentId == myStudentId());
+      allow create: if isValidId(recordId) &&
+        isValidAttendance(incoming(), recordId) &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (isTeacher() && incoming().classId == myClassId())
+        );
+      allow update: if isValidId(recordId) &&
+        isValidAttendance(incoming(), recordId) &&
+        incoming().studentId == existing().studentId &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (isTeacher() && existing().classId == myClassId() && incoming().classId == myClassId())
+        );
+      allow delete: if isAdmin() && isValidId(recordId);
+    }
+
+    // ---------------------------------------------------------
+    // 7. Exam / Grade Sheets (/gradeSheets/{sheetId})
+    //    Admin: full (including Approve/Publish).
+    //    Teacher: assigned classId only; Draft/Review only.
+    //    Student & Finance: DENIED.
+    // ---------------------------------------------------------
+    match /gradeSheets/{sheetId} {
+      allow get: if isValidId(sheetId) && (
+        isAdmin() ||
+        (isTeacher() && existing().classId == myClassId())
+      );
+      allow list: if isAdmin() ||
+        (isTeacher() && existing().classId == myClassId());
+      allow create: if isValidId(sheetId) &&
+        isValidGradeSheet(incoming(), sheetId) &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (isTeacher() && incoming().classId == myClassId() && incoming().stage in ['Draft', 'Review'])
+        );
+      allow update: if isValidId(sheetId) &&
+        isValidGradeSheet(incoming(), sheetId) &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (isTeacher() &&
+            existing().classId == myClassId() &&
+            incoming().classId == myClassId() &&
+            !(existing().stage in ['Approved', 'Published']) &&
+            incoming().stage in ['Draft', 'Review'])
+        );
+      allow delete: if isAdmin() && isValidId(sheetId);
+    }
+
+    // ---------------------------------------------------------
+    // 8. Published Student Marks (/publishedMarks/{markId})
+    //    Admin: full (creates when publishing results).
+    //    Teacher: read own class.
+    //    Student: read own studentId only.
+    //    Finance: DENIED.
+    // ---------------------------------------------------------
+    match /publishedMarks/{markId} {
+      allow get: if isValidId(markId) && (
+        isAdmin() ||
+        (isTeacher() && existing().classId == myClassId()) ||
+        (isStudent() && existing().studentId == myStudentId())
+      );
+      allow list: if isAdmin() ||
+        (isTeacher() && existing().classId == myClassId()) ||
+        (isStudent() && existing().studentId == myStudentId());
+      allow create, update: if isAdmin() && isValidId(markId) &&
+        isValidPublishedMark(incoming(), markId) &&
+        incoming().publishedAt == request.time;
+      allow delete: if isAdmin() && isValidId(markId);
+    }
+
+    // ---------------------------------------------------------
+    // 9. Timetable (/timetable/{slotId})
+    //    Admin: write only.
+    //    Teacher: read own assigned slots or own class.
+    //    Student: read own classId only.
+    //    Finance: DENIED.
+    // ---------------------------------------------------------
+    match /timetable/{slotId} {
+      allow get: if isValidId(slotId) && (
+        isAdmin() ||
+        (isTeacher() && (existing().teacherUid == request.auth.uid || existing().classId == myClassId())) ||
+        (isStudent() && existing().classId == myClassId())
+      );
+      allow list: if isAdmin() ||
+        (isTeacher() && (existing().teacherUid == request.auth.uid || existing().classId == myClassId())) ||
+        (isStudent() && existing().classId == myClassId());
+      allow create, update: if isAdmin() && isValidId(slotId) &&
+        isValidTimetableSlot(incoming(), slotId) &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(slotId);
+    }
+
+    // ---------------------------------------------------------
+    // 10. Announcements (/announcements/{announcementId})
+    //     Admin: full.
+    //     Active users: read only announcements targeted to them.
+    // ---------------------------------------------------------
+    match /announcements/{announcementId} {
+      allow get, list: if isAdmin() || (
+        isActiveUser() && (
+          existing().audience == 'all' ||
+          (isTeacher() && existing().audience == 'teachers') ||
+          (isFinance() && existing().audience == 'finance') ||
+          (isStudent() && existing().audience == 'students' &&
+            (!('classId' in existing()) || existing().classId == '' || existing().classId == myClassId()))
+        )
+      );
+      allow create, update: if isAdmin() && isValidId(announcementId) &&
+        isValidAnnouncement(incoming(), announcementId) &&
+        incoming().createdAt == request.time;
+      allow delete: if isAdmin() && isValidId(announcementId);
+    }
+
+    // ---------------------------------------------------------
+    // 11. Finance Collections (Admin + Finance ONLY; Teacher & Student denied)
+    // ---------------------------------------------------------
+    match /feeRecords/{feeId} {
+      allow get: if isValidId(feeId) && (
+        isAdmin() || isFinance() || (isStudent() && existing().studentId == myStudentId())
+      );
+      allow list: if isAdmin() || isFinance() || (isStudent() && existing().studentId == myStudentId());
+      allow create, update: if (isAdmin() || isFinance()) && isValidId(feeId) &&
+        isValidFeeRecord(incoming(), feeId) &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(feeId);
+    }
+
+    match /payments/{paymentId} {
+      allow get: if isValidId(paymentId) && (
+        isAdmin() || isFinance() || (isStudent() && existing().studentId == myStudentId())
+      );
+      allow list: if isAdmin() || isFinance() || (isStudent() && existing().studentId == myStudentId());
+      allow create: if (isAdmin() || isFinance()) && isValidId(paymentId) &&
+        isValidPayment(incoming(), paymentId) &&
+        incoming().createdAt == request.time;
+      allow update: if (isAdmin() || isFinance()) && isValidId(paymentId) &&
+        isValidPayment(incoming(), paymentId);
+      allow delete: if isAdmin() && isValidId(paymentId);
+    }
+
+    match /expenses/{expenseId} {
+      allow get, list: if isAdmin() || isFinance();
+      allow create, update: if (isAdmin() || isFinance()) && isValidId(expenseId) &&
+        isValidExpense(incoming(), expenseId) &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(expenseId);
+    }
+
+    match /salaries/{salaryId} {
+      allow get, list: if isAdmin() || isFinance();
+      allow create, update: if (isAdmin() || isFinance()) && isValidId(salaryId) &&
+        isValidSalary(incoming(), salaryId) &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(salaryId);
+    }
+
+    match /transactions/{txId} {
+      allow get, list: if isAdmin() || isFinance();
+      allow create: if (isAdmin() || isFinance()) && isValidId(txId) &&
+        isValidTransaction(incoming(), txId) &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(txId);
+    }
+
+    match /cashierClosings/{closingId} {
+      allow get, list: if isAdmin() || isFinance();
+      allow create: if (isAdmin() || isFinance()) && isValidId(closingId) &&
+        isValidCashierClosing(incoming(), closingId) &&
+        incoming().createdAt == request.time;
+      allow update, delete: if isAdmin() && isValidId(closingId);
+    }
+
+    // ---------------------------------------------------------
+    // 12. Admin-Only Collections
+    // ---------------------------------------------------------
+    match /applications/{appId} {
+      allow read, write: if isAdmin();
+    }
+
+    match /staff/{staffId} {
+      allow read, write: if isAdmin();
+    }
+
+    match /leaveRequests/{leaveId} {
+      allow read, write: if isAdmin();
+    }
+
+    match /settings/{settingId} {
+      allow read, write: if isAdmin();
+    }
+
+    match /auditLogs/{logId} {
+      allow read: if isAdmin();
+      allow create: if isActiveUser() && isValidId(logId) &&
+        incoming().keys().hasAll(['id', 'actorUid', 'actor', 'action', 'module', 'timestamp', 'createdAt']) &&
+        incoming().keys().hasOnly(['id', 'actorUid', 'actor', 'action', 'module', 'timestamp', 'createdAt']) &&
+        incoming().actorUid == request.auth.uid &&
+        incoming().action is string && incoming().action.size() <= 300 &&
+        incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+  }
+}

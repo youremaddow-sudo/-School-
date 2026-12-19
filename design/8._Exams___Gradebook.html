@@ -1,0 +1,638 @@
+<!DOCTYPE html><html lang="en" dir="ltr"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>8. Exams &amp; Gradebook — Fatuga School ERP</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="321a1bebb5e1f735===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#0F766E',
+        'on-primary': '#FFFFFF',
+        'primary-container': '#CCFBF1',
+        'on-primary-container': '#003733',
+        'primary-hover': '#00504A',
+        'accent': '#F59E0B',
+        'on-accent': '#2A1700',
+        'accent-container': '#FEF3C7',
+        'on-accent-container': '#472A00',
+        'surface-canvas': '#F8FAFC',
+        'surface': '#FFFFFF',
+        'surface-subtle': '#F1F5F9',
+        'on-surface': '#0F172A',
+        'on-surface-muted': '#475569',
+        'outline': '#CBD5E1',
+        'outline-variant': '#E2E8F0',
+        'success': '#16A34A',
+        'on-success': '#272727',
+        'success-container': '#DCFCE7',
+        'on-success-container': '#003914',
+        'warning': '#D97706',
+        'on-warning': '#2A2A2A',
+        'warning-container': '#FEF3C7',
+        'on-warning-container': '#472A00',
+        'error': '#DC2626',
+        'on-error': '#FFFFFF',
+        'error-container': '#FEE2E2',
+        'on-error-container': '#690005',
+        'info': '#0284C7',
+        'on-info': '#131313',
+        'info-container': '#E0F2FE',
+        'on-info-container': '#003351',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Red Hat Text"', 'sans-serif'],
+        'headline': ['"Red Hat Text"', 'sans-serif'],
+        'body': ['"Instrument Sans"', 'sans-serif'],
+        'label': ['"Instrument Sans"', 'sans-serif'],
+        'mono': ['"Red Hat Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-md': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-md-mobile': ['28px', { lineHeight: '36px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'headline-sm': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.3px', fontWeight: '600' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '200ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Red+Hat+Text:wght@600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; } [hidden] { display: none !important; }</style>
+</head>
+<body class="bg-surface-canvas text-on-surface font-body min-h-screen flex">
+  <aside class="w-64 shrink-0 bg-surface border-r border-outline-variant min-h-screen flex flex-col justify-between">
+    <div class="p-4 flex flex-col gap-6">
+      <a href="../02-admin-dashboard/AdminDashboard.html" class="flex items-center gap-3 px-2 py-1">
+        <img src="https://lh3.googleusercontent.com/aida/ALJJyrCgZwasW1cER6K19aTpcXQgotl83R4qsKv5GKm9s6XCuIfNQhvGuq9NAK3CwQXYl2BIXQY0BWzdSZYm2nm5Ok2yG05uGc7ch5I_1uckEDAP5x2bG9k4WEjtuUgOPVDAyLH3s61pOYqMdeBLk1zIienXAOrAGmVwb0VPNK9gUMhOMwYtz9GnYDRu3iLYKJj6AgfunFti17UFSdQynUeUhwrkSBFBLmpALJLkoZd7j9LO479Hxg" alt="Fatuga School" class="w-9 h-9 rounded object-cover border border-outline-variant" data-stitch-original-src="860606415c907a97===../../images/fatuga_logo.jpg">
+        <div><span class="font-headline text-headline-sm text-on-surface block">Fatuga School</span><span class="font-body text-body-sm text-on-surface-muted">School ERP · ETB</span></div>
+      </a>
+      <nav aria-label="Main navigation" class="flex flex-col gap-1">
+        <a href="../02-admin-dashboard/AdminDashboard.html" class="flex items-center gap-3 px-3 py-2 rounded text-on-surface-muted hover:bg-surface-subtle hover:text-on-surface font-label text-label-lg"><span class="material-symbols-outlined text-[20px]">dashboard</span><span>Dashboard</span></a>
+        <a href="../03-admissions/Admissions.html" class="flex items-center justify-between px-3 py-2 rounded text-on-surface-muted hover:bg-surface-subtle hover:text-on-surface font-label text-label-lg"><span class="flex items-center gap-3"><span class="material-symbols-outlined text-[20px]">how_to_reg</span><span>Admissions</span></span><span class="px-2 py-0.5 rounded-full bg-accent-container text-on-accent-container text-label-sm tabular-nums">8</span></a>
+        <a href="../04-students-list/StudentsList.html" class="flex items-center gap-3 px-3 py-2 rounded text-on-surface-muted hover:bg-surface-subtle hover:text-on-surface font-label text-label-lg"><span class="material-symbols-outlined text-[20px]">groups</span><span>Students</span></a>
+        <a href="../06-classes-timetable/ClassesTimetable.html" class="flex items-center gap-3 px-3 py-2 rounded text-on-surface-muted hover:bg-surface-subtle hover:text-on-surface font-label text-label-lg"><span class="material-symbols-outlined text-[20px]">calendar_view_week</span><span>Classes &amp; Timetable</span></a>
+        <a href="../07-attendance/Attendance.html" class="flex items-center gap-3 px-3 py-2 rounded text-on-surface-muted hover:bg-surface-subtle hover:text-on-surface font-label text-label-lg"><span class="material-symbols-outlined text-[20px]">fact_check</span><span>Attendance</span></a>
+        <a href="../08-exams-gradebook/ExamsGradebook.html" class="flex items-center gap-3 px-3 py-2 rounded bg-primary-container text-on-primary-container font-label text-label-lg"><span class="material-symbols-outlined text-[20px]" style="font-variation-settings: &#39;FILL&#39; 1;">grading</span><span>Exams &amp; Gradebook</span></a>
+        <a href="../09-fees-payments/FeesPayments.html" class="flex items-center gap-3 px-3 py-2 rounded text-on-surface-muted hover:bg-surface-subtle hover:text-on-surface font-label text-label-lg"><span class="material-symbols-outlined text-[20px]">payments</span><span>Fees &amp; Payments</span></a>
+        <a href="../10-expenses-cashier-closing/ExpensesCashierClosing.html" class="flex items-center gap-3 px-3 py-2 rounded text-on-surface-muted hover:bg-surface-subtle hover:text-on-surface font-label text-label-lg"><span class="material-symbols-outlined text-[20px]">point_of_sale</span><span>Expenses &amp; Closing</span></a>
+        <a href="../11-staff-hr/StaffHR.html" class="flex items-center gap-3 px-3 py-2 rounded text-on-surface-muted hover:bg-surface-subtle hover:text-on-surface font-label text-label-lg"><span class="material-symbols-outlined text-[20px]">badge</span><span>Staff &amp; HR</span></a>
+        <a href="../13-reports-settings/ReportsSettings.html" class="flex items-center gap-3 px-3 py-2 rounded text-on-surface-muted hover:bg-surface-subtle hover:text-on-surface font-label text-label-lg"><span class="material-symbols-outlined text-[20px]">analytics</span><span>Reports &amp; Settings</span></a>
+      </nav>
+    </div>
+    <div class="p-4 border-t border-outline-variant flex flex-col gap-2">
+      <a href="../05-student-profile/StudentProfile.html" class="flex items-center gap-2 px-3 py-2 rounded text-body-sm text-primary hover:bg-primary-container font-label text-label-md"><span class="material-symbols-outlined text-[18px]">family_restroom</span><span>Parent Portal View</span></a>
+      <a href="../01-login/Login.html" class="flex items-center gap-2 px-3 py-2 rounded text-body-sm text-on-surface-muted hover:bg-surface-subtle font-label text-label-md"><span class="material-symbols-outlined text-[18px]">logout</span><span>Sign Out</span></a>
+    </div>
+  </aside>
+
+  <div class="flex-1 flex flex-col min-w-0">
+    <header class="h-16 bg-surface border-b border-outline-variant px-6 flex items-center justify-between gap-4 sticky top-0 z-20">
+      <div class="relative w-80"><span class="material-symbols-outlined text-on-surface-muted text-[18px] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none">search</span><input type="search" placeholder="Search exams, subjects, students..." class="w-full pl-9 pr-3 py-1.5 rounded border border-outline bg-surface-canvas text-body-md"></div>
+      <div class="flex items-center gap-3">
+        <select aria-label="Academic Year and Term" class="px-3 py-1.5 rounded border border-outline bg-surface text-label-md"><option>2026/27 (2019 EC) · Term 2</option></select>
+        <select aria-label="Language switcher" onchange="document.documentElement.dir=this.value===&#39;ar&#39;?&#39;rtl&#39;:&#39;ltr&#39;;document.documentElement.lang=this.value;" class="px-2.5 py-1.5 rounded border border-outline bg-surface text-label-md"><option value="en">English</option><option value="so">Soomaali</option><option value="am">አማርኛ</option><option value="ar">العربية</option></select>
+        <button type="button" aria-label="Notifications" class="relative w-9 h-9 rounded border border-outline-variant bg-surface flex items-center justify-center text-on-surface-muted"><span class="material-symbols-outlined text-[20px]">notifications</span><span class="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-accent text-on-accent text-label-sm flex items-center justify-center tabular-nums">4</span></button>
+        <div class="w-8 h-8 rounded-full bg-primary text-on-primary flex items-center justify-center font-label text-label-md">AM</div>
+      </div>
+    </header>
+
+    <main class="p-6 flex flex-col gap-4 min-w-0">
+      <!-- Top Header: Title + Class/Section Selector + Add Students + Workflow -->
+      <div class="flex flex-wrap items-center justify-between gap-4">
+        <div class="flex items-center gap-4">
+          <div>
+            <h1 class="font-headline text-headline-lg text-on-surface" data-design-text-token="headline-lg">8. Exams &amp; Gradebook</h1>
+            <p class="font-body text-body-sm text-on-surface-muted">Flexible spreadsheet gradebook · Only Published sheets appear in Student Profile &amp; Parent Portal</p>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-3">
+          <label class="flex items-center gap-2">
+            <span class="font-label text-label-md text-on-surface-muted">My Class:</span>
+            <select id="class-selector" aria-label="Class and Section" onchange="switchClass(this.value)" class="px-3 py-2 rounded border border-outline bg-surface font-label text-label-md text-on-surface focus:border-primary focus:ring-1 focus:ring-primary">
+              <option value="10A">Grade 10 - A (Morning)</option>
+              <option value="10B">Grade 10 - B (Morning)</option>
+              <option value="8B">Grade 8 - B (Afternoon)</option>
+            </select>
+          </label>
+          <button type="button" onclick="openAddStudentsModal()" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded border border-outline bg-surface hover:bg-surface-subtle font-label text-label-md text-on-surface cursor-pointer">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">person_add</span>
+            <span>+ Add Students</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Sheet Tabs Bar + Per-Sheet Publishing Workflow -->
+      <section class="bg-surface rounded-md border border-outline-variant p-3 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-1.5 flex-wrap" id="sheet-tabs" role="tablist" aria-label="Gradebook sheets">
+          <!-- Rendered by JS -->
+        </div>
+
+        <div class="flex items-center gap-3">
+          <div class="flex items-center gap-1.5 text-label-sm" aria-label="Sheet publishing workflow">
+            <span id="wf-draft" class="px-2 py-1 rounded-full bg-surface-subtle text-on-surface-muted">Draft</span>
+            <span class="text-on-surface-muted">›</span>
+            <span id="wf-review" class="px-2 py-1 rounded-full bg-surface-subtle text-on-surface-muted">Review</span>
+            <span class="text-on-surface-muted">›</span>
+            <span id="wf-approved" class="px-2 py-1 rounded-full bg-surface-subtle text-on-surface-muted">Approved</span>
+            <span class="text-on-surface-muted">›</span>
+            <span id="wf-published" class="px-2 py-1 rounded-full bg-success-container text-on-success-container font-semibold">Published</span>
+          </div>
+          <button type="button" id="advance-status-btn" onclick="advanceSheetStatus()" class="px-3 py-1.5 rounded bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md cursor-pointer">
+            Publish Sheet
+          </button>
+        </div>
+      </section>
+
+      <!-- Spreadsheet Toolbar -->
+      <section class="bg-surface rounded-md border border-outline-variant px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-2 flex-wrap">
+          <button type="button" onclick="undoAction()" title="Undo" aria-label="Undo" class="inline-flex items-center justify-center w-8 h-8 rounded border border-outline-variant bg-surface hover:bg-surface-subtle text-on-surface cursor-pointer">
+            <span class="material-symbols-outlined text-[18px]">undo</span>
+          </button>
+          <button type="button" onclick="redoAction()" title="Redo" aria-label="Redo" class="inline-flex items-center justify-center w-8 h-8 rounded border border-outline-variant bg-surface hover:bg-surface-subtle text-on-surface cursor-pointer">
+            <span class="material-symbols-outlined text-[18px]">redo</span>
+          </button>
+          <span class="h-5 w-px bg-outline-variant mx-1"></span>
+          <div class="relative w-56">
+            <span class="material-symbols-outlined text-on-surface-muted text-[16px] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none">search</span>
+            <input id="student-search" type="search" oninput="renderGrid()" placeholder="Search student..." class="w-full pl-8 pr-2.5 py-1.5 rounded border border-outline bg-surface-canvas text-body-sm text-on-surface placeholder:text-on-surface-muted focus:border-primary focus:ring-1 focus:ring-primary">
+          </div>
+          <span class="h-5 w-px bg-outline-variant mx-1"></span>
+          <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-surface-canvas border border-outline-variant cursor-pointer font-label text-label-sm text-on-surface">
+            <input id="toggle-total" type="checkbox" checked onchange="renderGrid()" class="rounded border-outline text-primary focus:ring-primary">
+            <span>Total</span>
+          </label>
+          <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-surface-canvas border border-outline-variant cursor-pointer font-label text-label-sm text-on-surface">
+            <input id="toggle-avg" type="checkbox" checked onchange="renderGrid()" class="rounded border-outline text-primary focus:ring-primary">
+            <span>Average</span>
+          </label>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <span id="autosave-status" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-success-container text-on-success-container font-label text-label-sm">
+            <span class="material-symbols-outlined text-[14px]" aria-hidden="true">cloud_done</span>
+            <span>All changes saved</span>
+          </span>
+          <button type="button" onclick="exportCsv()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-outline bg-surface hover:bg-surface-subtle font-label text-label-sm text-on-surface cursor-pointer">
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">download</span>
+            <span>Export Excel</span>
+          </button>
+          <button type="button" onclick="alert(&#39;Import Excel (.xlsx / .csv) ready for current sheet.&#39;)" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-outline bg-surface hover:bg-surface-subtle font-label text-label-sm text-on-surface cursor-pointer">
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">upload_file</span>
+            <span>Import Excel</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- Spreadsheet Grid -->
+      <section class="bg-surface rounded-md border border-outline-variant overflow-hidden flex flex-col">
+        <div class="overflow-x-auto">
+          <table class="w-full border-collapse text-left" id="gradebook-grid">
+            <!-- Rendered by JS -->
+          </table>
+        </div>
+        <div class="px-4 py-2.5 bg-surface-subtle border-t border-outline-variant flex items-center justify-between text-body-sm text-on-surface-muted">
+          <span>Tip: Click any column header to rename it. Cells accept integers, decimals (e.g. 8.2), or text notes (e.g. EX, AB).</span>
+          <span id="sheet-meta" class="font-mono text-mono-md">Grade 10 - A · 6 Students</span>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Add Students Modal (Paste Full List) -->
+  <div id="add-students-modal" hidden class="fixed inset-0 z-50 bg-on-surface/40 flex items-center justify-center p-6">
+    <div class="bg-surface rounded-md border border-outline-variant w-full max-w-lg p-6 flex flex-col gap-4">
+      <div class="flex items-center justify-between">
+        <h2 class="font-headline text-headline-md text-on-surface">Add Students to Class</h2>
+        <button type="button" onclick="closeAddStudentsModal()" aria-label="Close modal" class="w-8 h-8 rounded hover:bg-surface-subtle flex items-center justify-center text-on-surface-muted cursor-pointer">
+          <span class="material-symbols-outlined text-[20px]">close</span>
+        </button>
+      </div>
+      <p class="font-body text-body-sm text-on-surface-muted">
+        Paste student names (one per line). Names are saved permanently to this class and appear automatically in every sheet.
+      </p>
+      <textarea id="paste-students-input" rows="5" placeholder="Amina Yusuf Roble
+Mahad Hassan Ali
+Sacdiya Farah Nuur" class="w-full p-3 rounded border border-outline bg-surface text-body-md text-on-surface focus:border-primary focus:ring-1 focus:ring-primary"></textarea>
+      <div class="flex items-center justify-end gap-2 pt-2 border-t border-outline-variant">
+        <button type="button" onclick="closeAddStudentsModal()" class="px-4 py-2 rounded border border-outline bg-surface text-on-surface font-label text-label-md cursor-pointer">Cancel</button>
+        <button type="button" onclick="savePastedStudents()" class="px-4 py-2 rounded bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md cursor-pointer">Save to Class</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const classData = {
+      '10A': {
+        label: 'Grade 10 - A',
+        students: [
+          'Halima Abdi Hassan',
+          'Abdirizak Farah Warsame',
+          'Fartun Omar Farah',
+          'Muna Ismail Warsame',
+          'Khadra Jama Barre',
+          'Liban Ahmed Duale'
+        ],
+        sheets: [
+          {
+            id: 'quizzes',
+            name: 'Quizzes',
+            status: 'Published',
+            columns: ['Bio', 'Math', 'Chemistry', 'Geography'],
+            scores: {
+              'Halima Abdi Hassan': ['9.5', '9.8', '9.2', '9.4'],
+              'Abdirizak Farah Warsame': ['8.2', '8.7', '7.9', '8.5'],
+              'Fartun Omar Farah': ['8.8', '9.1', '8.6', '9.0'],
+              'Muna Ismail Warsame': ['7.6', '8.0', '7.4', '8.2'],
+              'Khadra Jama Barre': ['9.0', '8.5', '8.8', '8.7'],
+              'Liban Ahmed Duale': ['8.4', '7.8', '8.1', 'EX']
+            }
+          },
+          {
+            id: 'book-eval',
+            name: 'Book Evaluation',
+            status: 'Approved',
+            columns: ['Bio', 'Math', 'Chemistry', 'Geography'],
+            scores: {
+              'Halima Abdi Hassan': ['10', '9.5', '10', '9.5'],
+              'Abdirizak Farah Warsame': ['8.5', '8.0', '8.5', '9.0'],
+              'Fartun Omar Farah': ['9.0', '9.0', '8.5', '9.0'],
+              'Muna Ismail Warsame': ['8.0', '7.5', '8.0', '8.5'],
+              'Khadra Jama Barre': ['9.5', '9.0', '9.0', '8.5'],
+              'Liban Ahmed Duale': ['8.0', '8.5', '8.0', '8.0']
+            }
+          },
+          {
+            id: 'homework',
+            name: 'Homework',
+            status: 'Review',
+            columns: ['Bio', 'Math', 'Chemistry', 'Geography'],
+            scores: {}
+          },
+          {
+            id: 'midterm',
+            name: 'Midterm',
+            status: 'Draft',
+            columns: ['Bio', 'Math', 'Chemistry', 'Geography'],
+            scores: {}
+          }
+        ],
+        activeSheetId: 'quizzes'
+      }
+    };
+
+    let currentClassKey = '10A';
+    const undoStack = [];
+    const redoStack = [];
+
+    function snapshot() {
+      undoStack.push(JSON.stringify(classData[currentClassKey]));
+      if (undoStack.length > 25) undoStack.shift();
+      redoStack.length = 0;
+      markSaved();
+    }
+
+    function markSaved() {
+      const el = document.getElementById('autosave-status');
+      el.innerHTML = '<span class="material-symbols-outlined text-[14px]" aria-hidden="true">cloud_done</span><span>All changes saved</span>';
+    }
+
+    function undoAction() {
+      if (!undoStack.length) return;
+      redoStack.push(JSON.stringify(classData[currentClassKey]));
+      classData[currentClassKey] = JSON.parse(undoStack.pop());
+      renderAll();
+    }
+
+    function redoAction() {
+      if (!redoStack.length) return;
+      undoStack.push(JSON.stringify(classData[currentClassKey]));
+      classData[currentClassKey] = JSON.parse(redoStack.pop());
+      renderAll();
+    }
+
+    function getActiveSheet() {
+      const cls = classData[currentClassKey];
+      return cls.sheets.find(s => s.id === cls.activeSheetId) || cls.sheets[0];
+    }
+
+    function switchClass(key) {
+      if (!classData[key]) {
+        classData[key] = JSON.parse(JSON.stringify(classData['10A']));
+        classData[key].label = key === '10B' ? 'Grade 10 - B' : 'Grade 8 - B';
+      }
+      currentClassKey = key;
+      renderAll();
+    }
+
+    function selectSheet(id) {
+      classData[currentClassKey].activeSheetId = id;
+      renderAll();
+    }
+
+    function addNewSheet() {
+      snapshot();
+      const cls = classData[currentClassKey];
+      const num = cls.sheets.length + 1;
+      const newSheet = {
+        id: 'sheet-' + Date.now(),
+        name: 'Sheet ' + num,
+        status: 'Draft',
+        columns: ['Bio', 'Math', 'Chemistry', 'Geography'],
+        scores: {}
+      };
+      cls.sheets.push(newSheet);
+      cls.activeSheetId = newSheet.id;
+      renderAll();
+    }
+
+    function renameSheet(id) {
+      const cls = classData[currentClassKey];
+      const sheet = cls.sheets.find(s => s.id === id);
+      const next = prompt('Rename sheet:', sheet.name);
+      if (next && next.trim()) {
+        snapshot();
+        sheet.name = next.trim();
+        renderAll();
+      }
+    }
+
+    function duplicateSheet(id) {
+      snapshot();
+      const cls = classData[currentClassKey];
+      const src = cls.sheets.find(s => s.id === id);
+      const copy = JSON.parse(JSON.stringify(src));
+      copy.id = 'sheet-' + Date.now();
+      copy.name = src.name + ' (Copy)';
+      copy.status = 'Draft';
+      cls.sheets.push(copy);
+      cls.activeSheetId = copy.id;
+      renderAll();
+    }
+
+    function deleteSheet(id) {
+      const cls = classData[currentClassKey];
+      if (cls.sheets.length <= 1) return;
+      snapshot();
+      cls.sheets = cls.sheets.filter(s => s.id !== id);
+      cls.activeSheetId = cls.sheets[0].id;
+      renderAll();
+    }
+
+    function advanceSheetStatus() {
+      const order = ['Draft', 'Review', 'Approved', 'Published'];
+      const sheet = getActiveSheet();
+      const idx = order.indexOf(sheet.status);
+      if (idx < order.length - 1) {
+        snapshot();
+        sheet.status = order[idx + 1];
+        renderAll();
+      }
+    }
+
+    function addColumn() {
+      snapshot();
+      const sheet = getActiveSheet();
+      sheet.columns.push('Col ' + (sheet.columns.length + 1));
+      renderGrid();
+    }
+
+    function deleteColumn(colIdx) {
+      const sheet = getActiveSheet();
+      if (sheet.columns.length <= 1) return;
+      snapshot();
+      sheet.columns.splice(colIdx, 1);
+      Object.keys(sheet.scores).forEach(st => {
+        if (Array.isArray(sheet.scores[st])) sheet.scores[st].splice(colIdx, 1);
+      });
+      renderGrid();
+    }
+
+    function updateHeader(colIdx, val) {
+      const sheet = getActiveSheet();
+      const clean = val.trim();
+      if (clean && sheet.columns[colIdx] !== clean) {
+        snapshot();
+        sheet.columns[colIdx] = clean;
+      }
+    }
+
+    function updateCell(student, colIdx, val) {
+      const sheet = getActiveSheet();
+      if (!sheet.scores[student]) sheet.scores[student] = [];
+      if (sheet.scores[student][colIdx] !== val) {
+        snapshot();
+        sheet.scores[student][colIdx] = val;
+        renderGrid();
+      }
+    }
+
+    function renderTabs() {
+      const cls = classData[currentClassKey];
+      const container = document.getElementById('sheet-tabs');
+      container.innerHTML = cls.sheets.map(s => {
+        const active = s.id === cls.activeSheetId;
+        return `
+          <div class="inline-flex items-center rounded border ${active ? 'border-primary bg-primary-container text-on-primary-container' : 'border-outline-variant bg-surface-canvas text-on-surface-muted hover:text-on-surface'}">
+            <button type="button" role="tab" aria-selected="${active}" onclick="selectSheet('${s.id}')" ondblclick="renameSheet('${s.id}')" class="px-3 py-1.5 font-label text-label-md cursor-pointer">
+              ${s.name}
+            </button>
+            ${active ? `
+              <button type="button" onclick="renameSheet('${s.id}')" title="Rename sheet" aria-label="Rename sheet" class="pr-1 text-on-primary-container hover:opacity-75 cursor-pointer"><span class="material-symbols-outlined text-[15px]">edit</span></button>
+              <button type="button" onclick="duplicateSheet('${s.id}')" title="Duplicate sheet" aria-label="Duplicate sheet" class="pr-1 text-on-primary-container hover:opacity-75 cursor-pointer"><span class="material-symbols-outlined text-[15px]">content_copy</span></button>
+              <button type="button" onclick="deleteSheet('${s.id}')" title="Delete sheet" aria-label="Delete sheet" class="pr-2 text-on-primary-container hover:text-error cursor-pointer"><span class="material-symbols-outlined text-[15px]">close</span></button>
+            ` : ''}
+          </div>
+        `;
+      }).join('') + `
+        <button type="button" onclick="addNewSheet()" class="inline-flex items-center gap-1 px-3 py-1.5 rounded border border-dashed border-outline text-primary hover:bg-primary-container/40 font-label text-label-md cursor-pointer">
+          <span class="material-symbols-outlined text-[16px]" aria-hidden="true">add</span>
+          <span>New Sheet</span>
+        </button>
+      `;
+
+      const sheet = getActiveSheet();
+      const map = { Draft: 'wf-draft', Review: 'wf-review', Approved: 'wf-approved', Published: 'wf-published' };
+      Object.entries(map).forEach(([status, elId]) => {
+        const el = document.getElementById(elId);
+        if (status === sheet.status) {
+          el.className = status === 'Published'
+            ? 'px-2.5 py-1 rounded-full bg-success-container text-on-success-container font-semibold'
+            : 'px-2.5 py-1 rounded-full bg-warning-container text-on-warning-container font-semibold';
+        } else {
+          el.className = 'px-2 py-1 rounded-full bg-surface-subtle text-on-surface-muted';
+        }
+      });
+      const advBtn = document.getElementById('advance-status-btn');
+      if (sheet.status === 'Published') {
+        advBtn.textContent = 'Published';
+        advBtn.disabled = true;
+        advBtn.className = 'px-3 py-1.5 rounded bg-surface-subtle text-on-surface-muted font-label text-label-md cursor-not-allowed';
+      } else {
+        const nextLabel = sheet.status === 'Draft' ? 'Submit for Review' : sheet.status === 'Review' ? 'Approve Sheet' : 'Publish Sheet';
+        advBtn.textContent = nextLabel;
+        advBtn.disabled = false;
+        advBtn.className = 'px-3 py-1.5 rounded bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md cursor-pointer';
+      }
+    }
+
+    function renderGrid() {
+      const cls = classData[currentClassKey];
+      const sheet = getActiveSheet();
+      const query = (document.getElementById('student-search').value || '').toLowerCase();
+      const showTotal = document.getElementById('toggle-total').checked;
+      const showAvg = document.getElementById('toggle-avg').checked;
+      const students = cls.students.filter(st => st.toLowerCase().includes(query));
+
+      const thead = `
+        <thead class="bg-surface-subtle border-b border-outline-variant">
+          <tr>
+            <th scope="col" class="sticky left-0 z-10 bg-surface-subtle min-w-[260px] w-64 px-4 py-2.5 border-r border-outline-variant font-label text-label-md text-on-surface">
+              Student Full Name
+            </th>
+            ${sheet.columns.map((col, idx) => `
+              <th scope="col" class="min-w-[112px] w-28 px-2 py-2 border-r border-outline-variant text-center group">
+                <div class="flex items-center justify-center gap-1">
+                  <input type="text" value="${col}" aria-label="Column ${idx + 1} header" onchange="updateHeader(${idx}, this.value)" class="w-20 text-center bg-transparent border-0 p-0.5 font-label text-label-md text-on-surface focus:bg-surface focus:ring-1 focus:ring-primary rounded">
+                  <button type="button" onclick="deleteColumn(${idx})" title="Delete column" aria-label="Delete ${col} column" class="opacity-0 group-hover:opacity-100 text-on-surface-muted hover:text-error cursor-pointer">
+                    <span class="material-symbols-outlined text-[14px]">close</span>
+                  </button>
+                </div>
+              </th>
+            `).join('')}
+            <th scope="col" class="w-12 px-2 py-2 border-r border-outline-variant text-center">
+              <button type="button" onclick="addColumn()" title="Add column" aria-label="Add column" class="w-7 h-7 rounded bg-primary-container text-on-primary-container hover:bg-primary hover:text-on-primary inline-flex items-center justify-center cursor-pointer">
+                <span class="material-symbols-outlined text-[16px]">add</span>
+              </button>
+            </th>
+            ${showTotal ? '<th scope="col" class="w-24 px-3 py-2.5 border-r border-outline-variant text-right font-label text-label-md text-primary bg-primary-container/20">Total</th>' : ''}
+            ${showAvg ? '<th scope="col" class="w-24 px-3 py-2.5 text-right font-label text-label-md text-primary bg-primary-container/20">Average</th>' : ''}
+          </tr>
+        </thead>
+      `;
+
+      const tbody = `
+        <tbody class="divide-y divide-outline-variant">
+          ${students.map((st, rIdx) => {
+            const row = sheet.scores[st] || [];
+            const nums = sheet.columns.map((_, cIdx) => parseFloat(row[cIdx])).filter(n => !isNaN(n));
+            const total = nums.length ? nums.reduce((a, b) => a + b, 0).toFixed(1) : '—';
+            const avg = nums.length ? (nums.reduce((a, b) => a + b, 0) / nums.length).toFixed(2) : '—';
+            return `
+              <tr class="hover:bg-surface-canvas">
+                <td class="sticky left-0 z-10 bg-surface px-4 py-2 border-r border-outline-variant font-body text-body-md font-semibold text-on-surface">
+                  <span class="font-mono text-mono-md text-on-surface-muted mr-2">${rIdx + 1}.</span>${st}
+                </td>
+                ${sheet.columns.map((_, cIdx) => {
+                  const val = row[cIdx] !== undefined ? row[cIdx] : '';
+                  return `
+                    <td class="p-0 border-r border-outline-variant">
+                      <input type="text" value="${val}" aria-label="${st} ${sheet.columns[cIdx]} score" onchange="updateCell('${st.replace(/'/g, "\\'")}', ${cIdx}, this.value)" class="w-full h-10 text-center border-0 bg-transparent font-body text-body-md tabular-nums text-on-surface focus:bg-primary-container/20 focus:ring-1 focus:ring-inset focus:ring-primary">
+                    </td>
+                  `;
+                }).join('')}
+                <td class="border-r border-outline-variant bg-surface-canvas"></td>
+                ${showTotal ? `<td class="px-3 py-2 border-r border-outline-variant text-right font-semibold tabular-nums text-on-surface bg-surface-canvas">${total}</td>` : ''}
+                ${showAvg ? `<td class="px-3 py-2 text-right font-semibold tabular-nums text-primary bg-surface-canvas">${avg}</td>` : ''}
+              </tr>
+            `;
+          }).join('')}
+        </tbody>
+      `;
+
+      document.getElementById('gradebook-grid').innerHTML = thead + tbody;
+      document.getElementById('sheet-meta').textContent = `${cls.label} · ${students.length} Students · Sheet: ${sheet.name} (${sheet.status})`;
+    }
+
+    function openAddStudentsModal() {
+      document.getElementById('add-students-modal').hidden = false;
+    }
+
+    function closeAddStudentsModal() {
+      document.getElementById('add-students-modal').hidden = true;
+    }
+
+    function savePastedStudents() {
+      const raw = document.getElementById('paste-students-input').value;
+      const names = raw.split('\n').map(n => n.trim()).filter(Boolean);
+      if (names.length) {
+        snapshot();
+        const cls = classData[currentClassKey];
+        names.forEach(n => {
+          if (!cls.students.includes(n)) cls.students.push(n);
+        });
+        document.getElementById('paste-students-input').value = '';
+        closeAddStudentsModal();
+        renderAll();
+      }
+    }
+
+    function exportCsv() {
+      const sheet = getActiveSheet();
+      const cls = classData[currentClassKey];
+      const rows = [['Student Full Name', ...sheet.columns]];
+      cls.students.forEach(st => {
+        const r = sheet.scores[st] || [];
+        rows.push([st, ...sheet.columns.map((_, i) => r[i] || '')]);
+      });
+      alert('Exported ' + sheet.name + ' (' + rows.length + ' rows) for ' + cls.label);
+    }
+
+    function renderAll() {
+      renderTabs();
+      renderGrid();
+    }
+
+    renderAll();
+  </script>
+
+
+</body></html>

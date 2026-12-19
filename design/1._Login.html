@@ -1,0 +1,249 @@
+<!DOCTYPE html><html lang="en" dir="ltr"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>1. Login — Fatuga School ERP</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="321a1bebb5e1f735===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#0F766E',
+        'on-primary': '#FFFFFF',
+        'primary-container': '#CCFBF1',
+        'on-primary-container': '#003733',
+        'primary-hover': '#00504A',
+        'accent': '#F59E0B',
+        'on-accent': '#2A1700',
+        'accent-container': '#FEF3C7',
+        'on-accent-container': '#472A00',
+        'surface-canvas': '#F8FAFC',
+        'surface': '#FFFFFF',
+        'surface-subtle': '#F1F5F9',
+        'on-surface': '#0F172A',
+        'on-surface-muted': '#475569',
+        'outline': '#CBD5E1',
+        'outline-variant': '#E2E8F0',
+        'success': '#16A34A',
+        'on-success': '#272727',
+        'success-container': '#DCFCE7',
+        'on-success-container': '#003914',
+        'warning': '#D97706',
+        'on-warning': '#2A2A2A',
+        'warning-container': '#FEF3C7',
+        'on-warning-container': '#472A00',
+        'error': '#DC2626',
+        'on-error': '#FFFFFF',
+        'error-container': '#FEE2E2',
+        'on-error-container': '#690005',
+        'info': '#0284C7',
+        'on-info': '#131313',
+        'info-container': '#E0F2FE',
+        'on-info-container': '#003351',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Red Hat Text"', 'sans-serif'],
+        'headline': ['"Red Hat Text"', 'sans-serif'],
+        'body': ['"Instrument Sans"', 'sans-serif'],
+        'label': ['"Instrument Sans"', 'sans-serif'],
+        'mono': ['"Red Hat Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-md': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-md-mobile': ['28px', { lineHeight: '36px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'headline-sm': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.3px', fontWeight: '600' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '200ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Red+Hat+Text:wght@600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; } [hidden] { display: none !important; }</style>
+</head>
+<body class="bg-surface-canvas text-on-surface font-body min-h-screen flex flex-col">
+  <header class="w-full px-8 py-4 flex items-center justify-between border-b border-outline-variant bg-surface">
+    <div class="flex items-center gap-3">
+      <img src="https://lh3.googleusercontent.com/aida/ALJJyrCgZwasW1cER6K19aTpcXQgotl83R4qsKv5GKm9s6XCuIfNQhvGuq9NAK3CwQXYl2BIXQY0BWzdSZYm2nm5Ok2yG05uGc7ch5I_1uckEDAP5x2bG9k4WEjtuUgOPVDAyLH3s61pOYqMdeBLk1zIienXAOrAGmVwb0VPNK9gUMhOMwYtz9GnYDRu3iLYKJj6AgfunFti17UFSdQynUeUhwrkSBFBLmpALJLkoZd7j9LO479Hxg" alt="Fatuga School Crest" class="w-9 h-9 rounded object-cover border border-outline-variant" data-stitch-original-src="860606415c907a97===../../images/fatuga_logo.jpg">
+      <div>
+        <span class="font-headline text-headline-sm text-on-surface block" data-design-text-token="headline-sm">Fatuga School</span>
+        <span class="font-body text-body-sm text-on-surface-muted" data-design-text-token="body-sm">1. Login · School Management ERP</span>
+      </div>
+    </div>
+    <div class="flex items-center gap-2" role="group" aria-label="Language switcher">
+      <span class="material-symbols-outlined text-on-surface-muted text-[18px]" aria-hidden="true">translate</span>
+      <button type="button" onclick="setLang(&#39;en&#39;, this)" class="lang-btn px-2.5 py-1 rounded bg-primary text-on-primary font-label text-label-md cursor-pointer">English</button>
+      <button type="button" onclick="setLang(&#39;so&#39;, this)" class="lang-btn px-2.5 py-1 rounded bg-surface-subtle text-on-surface-muted hover:text-on-surface font-label text-label-md cursor-pointer">Soomaali</button>
+      <button type="button" onclick="setLang(&#39;am&#39;, this)" class="lang-btn px-2.5 py-1 rounded bg-surface-subtle text-on-surface-muted hover:text-on-surface font-label text-label-md cursor-pointer">አማርኛ</button>
+      <button type="button" onclick="setLang(&#39;ar&#39;, this)" class="lang-btn px-2.5 py-1 rounded bg-surface-subtle text-on-surface-muted hover:text-on-surface font-label text-label-md cursor-pointer">العربية</button>
+    </div>
+  </header>
+
+  <main class="flex-1 grid grid-cols-1 lg:grid-cols-12 items-stretch">
+    <section class="lg:col-span-5 bg-primary text-on-primary p-12 flex flex-col justify-between">
+      <div class="flex flex-col gap-6">
+        <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-primary-hover w-fit">
+          <span class="material-symbols-outlined text-[16px]" aria-hidden="true">verified</span>
+          <span class="font-label text-label-md" data-design-text-token="label-md">2026/27 · 2019 EC Academic Year</span>
+        </div>
+        <h1 class="font-headline text-display-md text-balance" id="hero-title" data-design-text-token="display-md">Unified School Operations for the Horn of Africa</h1>
+        <p class="font-body text-body-lg opacity-90 max-w-prose text-pretty" id="hero-desc" data-design-text-token="body-lg">
+          Manage admissions, daily attendance, Ethiopian &amp; Gregorian timetables, ETB fee collection, cashier closing, and parent portals in one connected system.
+        </p>
+      </div>
+
+      <div class="grid grid-cols-3 gap-4 pt-8 border-t border-primary-hover">
+        <div>
+          <p class="font-headline text-headline-lg tabular-nums" data-design-text-token="headline-lg">1,428</p>
+          <p class="font-body text-body-sm opacity-95" data-design-text-token="body-sm">Active Students</p>
+        </div>
+        <div>
+          <p class="font-headline text-headline-lg tabular-nums" data-design-text-token="headline-lg">94.6%</p>
+          <p class="font-body text-body-sm opacity-95" data-design-text-token="body-sm">Today&#39;s Attendance</p>
+        </div>
+        <div>
+          <p class="font-headline text-headline-lg tabular-nums" data-design-text-token="headline-lg">4</p>
+          <p class="font-body text-body-sm opacity-95" data-design-text-token="body-sm">Languages &amp; RTL</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="lg:col-span-7 flex items-center justify-center p-8 lg:p-12">
+      <div class="w-full max-w-md bg-surface rounded-md border border-outline-variant p-8 flex flex-col gap-6">
+        <div class="flex items-center gap-3">
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrCgZwasW1cER6K19aTpcXQgotl83R4qsKv5GKm9s6XCuIfNQhvGuq9NAK3CwQXYl2BIXQY0BWzdSZYm2nm5Ok2yG05uGc7ch5I_1uckEDAP5x2bG9k4WEjtuUgOPVDAyLH3s61pOYqMdeBLk1zIienXAOrAGmVwb0VPNK9gUMhOMwYtz9GnYDRu3iLYKJj6AgfunFti17UFSdQynUeUhwrkSBFBLmpALJLkoZd7j9LO479Hxg" alt="Fatuga School Logo" class="w-12 h-12 rounded-md object-cover border border-outline-variant" data-stitch-original-src="860606415c907a97===../../images/fatuga_logo.jpg">
+          <div>
+            <h2 class="font-headline text-headline-lg text-on-surface" id="form-title" data-design-text-token="headline-lg">Sign in to Fatuga School</h2>
+            <p class="font-body text-body-sm text-on-surface-muted" data-design-text-token="body-sm">Select your role to open your workspace</p>
+          </div>
+        </div>
+
+        <div class="flex flex-col gap-2">
+          <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">Select Role</span>
+          <div class="grid grid-cols-3 gap-2" role="radiogroup" aria-label="User role">
+            <button type="button" onclick="selectRole(&#39;admin&#39;, &#39;../02-admin-dashboard/AdminDashboard.html&#39;, this)" class="role-btn px-3 py-2 rounded border border-primary bg-primary-container text-on-primary-container font-label text-label-md cursor-pointer">Admin</button>
+            <button type="button" onclick="selectRole(&#39;teacher&#39;, &#39;../07-attendance/Attendance.html&#39;, this)" class="role-btn px-3 py-2 rounded border border-outline bg-surface text-on-surface-muted hover:bg-surface-subtle font-label text-label-md cursor-pointer">Teacher</button>
+            <button type="button" onclick="selectRole(&#39;accountant&#39;, &#39;../09-fees-payments/FeesPayments.html&#39;, this)" class="role-btn px-3 py-2 rounded border border-outline bg-surface text-on-surface-muted hover:bg-surface-subtle font-label text-label-md cursor-pointer">Accountant</button>
+            <button type="button" onclick="selectRole(&#39;parent&#39;, &#39;../05-student-profile/StudentProfile.html&#39;, this)" class="role-btn px-3 py-2 rounded border border-outline bg-surface text-on-surface-muted hover:bg-surface-subtle font-label text-label-md cursor-pointer">Parent</button>
+            <button type="button" onclick="selectRole(&#39;student&#39;, &#39;../05-student-profile/StudentProfile.html&#39;, this)" class="role-btn px-3 py-2 rounded border border-outline bg-surface text-on-surface-muted hover:bg-surface-subtle font-label text-label-md cursor-pointer">Student</button>
+          </div>
+        </div>
+
+        <form class="flex flex-col gap-4" onsubmit="event.preventDefault(); window.location.href = targetUrl;">
+          <label data-component-id="input-field-icon" data-component-type="input-field" data-component-variant="with-icon" class="flex flex-col gap-1.5">
+            <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">Email or Phone Number</span>
+            <div class="relative flex items-center">
+              <span class="material-symbols-outlined text-on-surface-muted text-[18px] absolute left-3 pointer-events-none" aria-hidden="true">person</span>
+              <input type="text" value="abdirahman@fatugaschool.edu.et" placeholder="email or +251 911 234 567" class="w-full pl-9 pr-3 py-2.5 rounded border border-outline bg-surface text-on-surface font-body text-body-md focus:border-primary focus:ring-1 focus:ring-primary">
+            </div>
+          </label>
+
+          <label data-component-id="input-field-text" data-component-type="input-field" data-component-variant="password" class="flex flex-col gap-1.5">
+            <div class="flex items-center justify-between">
+              <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">Password</span>
+              <a href="#reset" class="font-label text-label-sm text-primary hover:underline">Forgot password?</a>
+            </div>
+            <div class="relative flex items-center">
+              <span class="material-symbols-outlined text-on-surface-muted text-[18px] absolute left-3 pointer-events-none" aria-hidden="true">lock</span>
+              <input type="password" value="••••••••••••" class="w-full pl-9 pr-3 py-2.5 rounded border border-outline bg-surface text-on-surface font-body text-body-md focus:border-primary focus:ring-1 focus:ring-primary">
+            </div>
+          </label>
+
+          <div class="flex items-center justify-between pt-1">
+            <label class="inline-flex items-center gap-2 cursor-pointer">
+              <input type="checkbox" checked class="rounded border-outline text-primary focus:ring-primary">
+              <span class="font-body text-body-sm text-on-surface-muted" data-design-text-token="body-sm">Keep me signed in</span>
+            </label>
+            <span class="font-mono text-mono-md text-on-surface-muted">ETB · Dual Calendar</span>
+          </div>
+
+          <a id="login-submit" href="../02-admin-dashboard/AdminDashboard.html" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" class="mt-2 inline-flex items-center justify-center gap-2 w-full px-4 py-2.5 rounded bg-primary text-on-primary hover:bg-primary-hover transition-colors duration-state-change">
+            <span class="font-label text-label-lg" id="login-btn-text" data-design-text-token="label-lg">Sign in as Admin</span>
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">arrow_forward</span>
+          </a>
+        </form>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    let targetUrl = '../02-admin-dashboard/AdminDashboard.html';
+    function selectRole(role, url, btn) {
+      targetUrl = url;
+      document.getElementById('login-submit').href = url;
+      const label = btn.textContent.trim();
+      document.getElementById('login-btn-text').textContent = 'Sign in as ' + label;
+      document.querySelectorAll('.role-btn').forEach(b => {
+        b.classList.remove('border-primary', 'bg-primary-container', 'text-on-primary-container');
+        b.classList.add('border-outline', 'bg-surface', 'text-on-surface-muted');
+      });
+      btn.classList.remove('border-outline', 'bg-surface', 'text-on-surface-muted');
+      btn.classList.add('border-primary', 'bg-primary-container', 'text-on-primary-container');
+    }
+    const copy = {
+      en: { title: 'Sign in to Fatuga School', hero: 'Unified School Operations for the Horn of Africa', dir: 'ltr' },
+      so: { title: 'Gal Dugsiga Fatuga', hero: 'Maamulka Dugsiga ee Geeska Afrika', dir: 'ltr' },
+      am: { title: 'ወደ ፋቱጋ ትምህርት ቤት ይግቡ', hero: 'የተቀናጀ የትምህርት ቤት አስተዳደር ሥርዓት', dir: 'ltr' },
+      ar: { title: 'تسجيل الدخول إلى مدرسة فاتوغا', hero: 'إدارة مدرسية موحدة للقرن الأفريقي', dir: 'rtl' }
+    };
+    function setLang(lang, btn) {
+      document.documentElement.lang = lang;
+      document.documentElement.dir = copy[lang].dir;
+      document.getElementById('form-title').textContent = copy[lang].title;
+      document.getElementById('hero-title').textContent = copy[lang].hero;
+      document.querySelectorAll('.lang-btn').forEach(b => {
+        b.classList.remove('bg-primary', 'text-on-primary');
+        b.classList.add('bg-surface-subtle', 'text-on-surface-muted');
+      });
+      btn.classList.remove('bg-surface-subtle', 'text-on-surface-muted');
+      btn.classList.add('bg-primary', 'text-on-primary');
+    }
+  </script>
+
+
+</body></html>

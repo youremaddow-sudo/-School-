@@ -1,0 +1,196 @@
+{
+  "entities": {
+    "AdminConfig": {
+      "title": "AdminConfig",
+      "description": "One-time lockable admin UID config created by the first verified Google sign-in.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "email": { "type": "string" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["uid", "email", "createdAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile storing role, status, assigned classId (teacher/student), and studentId (student).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "username": { "type": "string" },
+        "displayName": { "type": "string" },
+        "email": { "type": "string" },
+        "role": { "type": "string", "enum": ["admin", "teacher", "finance", "student"] },
+        "status": { "type": "string", "enum": ["Active", "Disabled"] },
+        "classId": { "type": "string" },
+        "studentId": { "type": "string" },
+        "subLabel": { "type": "string" },
+        "preferredLanguage": { "type": "string", "enum": ["en", "so", "am", "ar"] },
+        "lastLogin": { "type": "string" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["uid", "displayName", "role", "status", "createdAt", "updatedAt"]
+    },
+    "PortalAccount": {
+      "title": "PortalAccount",
+      "description": "Admin-only login directory and printable card record for 6-digit staff/finance/student accounts.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "personId": { "type": "string" },
+        "fullName": { "type": "string" },
+        "roleType": { "type": "string", "enum": ["teacher", "finance", "student"] },
+        "subLabel": { "type": "string" },
+        "classId": { "type": "string" },
+        "studentId": { "type": "string" },
+        "username": { "type": "string" },
+        "password": { "type": "string" },
+        "status": { "type": "string", "enum": ["Active", "Disabled"] },
+        "lastLogin": { "type": "string" }
+      },
+      "required": ["uid", "personId", "fullName", "roleType", "username", "password", "status"]
+    },
+    "ClassRoom": {
+      "title": "ClassRoom",
+      "description": "School class section definition.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "shift": { "type": "string", "enum": ["Morning", "Afternoon"] },
+        "teacherUid": { "type": "string" },
+        "teacherName": { "type": "string" },
+        "room": { "type": "string" }
+      },
+      "required": ["id", "name", "shift"]
+    },
+    "Student": {
+      "title": "Student",
+      "description": "Class-scoped student record without fee balances.",
+      "type": "object",
+      "properties": {
+        "studentId": { "type": "string" },
+        "studentCode": { "type": "string" },
+        "fullName": { "type": "string" },
+        "classId": { "type": "string" },
+        "grade": { "type": "string" },
+        "shift": { "type": "string", "enum": ["Morning", "Afternoon"] },
+        "status": { "type": "string", "enum": ["Active", "Suspended", "Transferred", "Withdrawn"] }
+      },
+      "required": ["studentId", "studentCode", "fullName", "classId", "grade", "shift", "status"]
+    },
+    "FeeRecord": {
+      "title": "FeeRecord",
+      "description": "Finance-scoped fee ledger record exposing only student name, code, and class.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "studentId": { "type": "string" },
+        "studentCode": { "type": "string" },
+        "studentName": { "type": "string" },
+        "classId": { "type": "string" },
+        "grade": { "type": "string" },
+        "totalFee": { "type": "number" },
+        "paidAmount": { "type": "number" },
+        "dueAmount": { "type": "number" },
+        "status": { "type": "string", "enum": ["Paid", "Partial", "Unpaid"] }
+      },
+      "required": ["id", "studentId", "studentCode", "studentName", "classId", "grade", "dueAmount", "status"]
+    },
+    "AttendanceRecord": {
+      "title": "AttendanceRecord",
+      "description": "Weekly attendance marks scoped by classId and studentId.",
+      "type": "object",
+      "properties": {
+        "recordId": { "type": "string" },
+        "studentId": { "type": "string" },
+        "studentCode": { "type": "string" },
+        "fullName": { "type": "string" },
+        "classId": { "type": "string" },
+        "grade": { "type": "string" },
+        "marks": { "type": "object" }
+      },
+      "required": ["recordId", "studentId", "classId", "grade", "marks"]
+    },
+    "GradeSheet": {
+      "title": "GradeSheet",
+      "description": "Class-scoped exam/grade sheet. Only Admin may Approve or Publish.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "classId": { "type": "string" },
+        "className": { "type": "string" },
+        "term": { "type": "string" },
+        "stage": { "type": "string", "enum": ["Draft", "Review", "Approved", "Published"] }
+      },
+      "required": ["id", "name", "classId", "className", "term", "stage"]
+    },
+    "PublishedMark": {
+      "title": "PublishedMark",
+      "description": "Per-student published exam results readable only by that student, their class teacher, or admin.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "studentId": { "type": "string" },
+        "classId": { "type": "string" },
+        "sheetId": { "type": "string" },
+        "sheetName": { "type": "string" },
+        "term": { "type": "string" },
+        "entries": { "type": "array" }
+      },
+      "required": ["id", "studentId", "classId", "sheetId", "sheetName", "term", "entries"]
+    },
+    "TimetableSlot": {
+      "title": "TimetableSlot",
+      "description": "Admin-managed weekly schedule slot.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "day": { "type": "string" },
+        "periodId": { "type": "string" },
+        "classId": { "type": "string" },
+        "className": { "type": "string" },
+        "subject": { "type": "string" },
+        "teacherId": { "type": "string" },
+        "teacherUid": { "type": "string" },
+        "teacherName": { "type": "string" },
+        "room": { "type": "string" }
+      },
+      "required": ["id", "day", "periodId", "classId", "className", "subject", "teacherId", "teacherName"]
+    },
+    "Announcement": {
+      "title": "Announcement",
+      "description": "Admin-posted announcements targeted by role audience and optional classId.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "audience": { "type": "string", "enum": ["all", "teachers", "students", "finance"] },
+        "classId": { "type": "string" },
+        "createdBy": { "type": "string" }
+      },
+      "required": ["id", "title", "message", "audience", "createdBy"]
+    }
+  },
+  "firestore": {
+    "/config/admin": { "schema": "AdminConfig", "description": "One-time lockable admin UID document" },
+    "/users/{userId}": { "schema": "UserProfile", "description": "Role, status, classId, studentId profiles" },
+    "/portalAccounts/{accountId}": { "schema": "PortalAccount", "description": "Admin-only login directory & cards" },
+    "/classes/{classId}": { "schema": "ClassRoom", "description": "School classes" },
+    "/students/{studentId}": { "schema": "Student", "description": "Students scoped by classId/studentId (no fee data)" },
+    "/attendance/{recordId}": { "schema": "AttendanceRecord", "description": "Attendance scoped by classId/studentId" },
+    "/gradeSheets/{sheetId}": { "schema": "GradeSheet", "description": "Grade sheets scoped by classId" },
+    "/publishedMarks/{markId}": { "schema": "PublishedMark", "description": "Published student results" },
+    "/timetable/{slotId}": { "schema": "TimetableSlot", "description": "Weekly timetable slots" },
+    "/announcements/{announcementId}": { "schema": "Announcement", "description": "Role/class targeted announcements" },
+    "/feeRecords/{feeId}": { "schema": "FeeRecord", "description": "Finance-only student fee ledger" },
+    "/payments/{paymentId}": { "schema": "FeeRecord", "description": "Payment receipts (Finance/Admin; own read for Student)" },
+    "/expenses/{expenseId}": { "schema": "FeeRecord", "description": "School expenses (Finance/Admin)" },
+    "/salaries/{salaryId}": { "schema": "FeeRecord", "description": "Staff salaries (Finance/Admin)" },
+    "/transactions/{txId}": { "schema": "FeeRecord", "description": "Cash ledger transactions (Finance/Admin)" },
+    "/cashierClosings/{closingId}": { "schema": "FeeRecord", "description": "Daily register closings (Finance/Admin)" }
+  }
+}

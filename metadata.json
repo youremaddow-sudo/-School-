@@ -1,0 +1,6 @@
+{
+  "name": "Fatuga School ERP",
+  "description": "Complete Horn of Africa school management ERP covering admissions, students, timetable, attendance, gradebook, ETB fees & cashier closing, HR payroll, reports, and portal accounts.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

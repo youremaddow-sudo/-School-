@@ -1,0 +1,97 @@
+rules_version = '2';
+
+// NOTE: If your project uses the named Firestore database
+// "ai-studio-ba1ff3e0-f43a-40d7-a473-d7b6d3a179cd" instead of "(default)",
+// confirm cross-service Firestore database path support in Firebase Console
+// when publishing Storage rules.
+service firebase.storage {
+  match /b/{bucket}/o {
+    // 1. Default Deny
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isGoogleVerified() {
+      return isSignedIn() &&
+        request.auth.token.firebase.sign_in_provider == 'google.com' &&
+        request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isGoogleVerified() &&
+        firestore.exists(/databases/(default)/documents/config/admin) &&
+        firestore.get(/databases/(default)/documents/config/admin).data.uid == request.auth.uid;
+    }
+
+    function hasProfile() {
+      return isSignedIn() &&
+        firestore.exists(/databases/(default)/documents/users/$(request.auth.uid));
+    }
+
+    function myProfile() {
+      return firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isActiveUser() {
+      return isAdmin() || (hasProfile() && myProfile().status == 'Active');
+    }
+
+    function isTeacherOfClass(classId) {
+      return isActiveUser() &&
+        hasProfile() &&
+        myProfile().role == 'teacher' &&
+        myProfile().classId == classId;
+    }
+
+    function isFinance() {
+      return isActiveUser() &&
+        hasProfile() &&
+        myProfile().role == 'finance';
+    }
+
+    function isStudentSelf(studentId) {
+      return isActiveUser() &&
+        hasProfile() &&
+        myProfile().role == 'student' &&
+        myProfile().studentId == studentId;
+    }
+
+    // Class files (rosters, grade sheet exports): Admin or assigned Teacher
+    match /classes/{classId}/{allPaths=**} {
+      allow read, write: if isAdmin() || isTeacherOfClass(classId);
+    }
+
+    // Student documents/photos: Admin full, Student read own, Teacher of student's class read/write
+    match /students/{studentId}/{allPaths=**} {
+      allow read: if isAdmin() ||
+        isStudentSelf(studentId) ||
+        (hasProfile() && myProfile().role == 'teacher' &&
+          firestore.exists(/databases/(default)/documents/students/$(studentId)) &&
+          isTeacherOfClass(firestore.get(/databases/(default)/documents/students/$(studentId)).data.classId));
+      allow write: if isAdmin() ||
+        (hasProfile() && myProfile().role == 'teacher' &&
+          firestore.exists(/databases/(default)/documents/students/$(studentId)) &&
+          isTeacherOfClass(firestore.get(/databases/(default)/documents/students/$(studentId)).data.classId));
+    }
+
+    // Finance receipts & vouchers: Admin & Finance ONLY
+    match /finance/{allPaths=**} {
+      allow read, write: if isAdmin() || isFinance();
+    }
+
+    // School announcements attachments: Admin writes, active users read
+    match /announcements/{allPaths=**} {
+      allow read: if isActiveUser();
+      allow write: if isAdmin();
+    }
+
+    // Admin-only archive & backups
+    match /admin/{allPaths=**} {
+      allow read, write: if isAdmin();
+    }
+  }
+}

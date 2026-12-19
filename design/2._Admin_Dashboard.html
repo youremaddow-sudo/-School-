@@ -1,0 +1,715 @@
+<!DOCTYPE html><html lang="en" dir="ltr"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>2. Admin Dashboard — Fatuga School ERP</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="321a1bebb5e1f735===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#0F766E',
+        'on-primary': '#FFFFFF',
+        'primary-container': '#CCFBF1',
+        'on-primary-container': '#003733',
+        'primary-hover': '#00504A',
+        'accent': '#F59E0B',
+        'on-accent': '#2A1700',
+        'accent-container': '#FEF3C7',
+        'on-accent-container': '#472A00',
+        'surface-canvas': '#F8FAFC',
+        'surface': '#FFFFFF',
+        'surface-subtle': '#F1F5F9',
+        'on-surface': '#0F172A',
+        'on-surface-muted': '#475569',
+        'outline': '#CBD5E1',
+        'outline-variant': '#E2E8F0',
+        'success': '#16A34A',
+        'on-success': '#272727',
+        'success-container': '#DCFCE7',
+        'on-success-container': '#003914',
+        'warning': '#D97706',
+        'on-warning': '#2A2A2A',
+        'warning-container': '#FEF3C7',
+        'on-warning-container': '#472A00',
+        'error': '#DC2626',
+        'on-error': '#FFFFFF',
+        'error-container': '#FEE2E2',
+        'on-error-container': '#690005',
+        'info': '#0284C7',
+        'on-info': '#131313',
+        'info-container': '#E0F2FE',
+        'on-info-container': '#003351',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Red Hat Text"', 'sans-serif'],
+        'headline': ['"Red Hat Text"', 'sans-serif'],
+        'body': ['"Instrument Sans"', 'sans-serif'],
+        'label': ['"Instrument Sans"', 'sans-serif'],
+        'mono': ['"Red Hat Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-md': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-md-mobile': ['28px', { lineHeight: '36px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'headline-sm': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.3px', fontWeight: '600' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '200ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Red+Hat+Text:wght@600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:wght@500&amp;display=swap" rel="stylesheet">
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <style>
+    [hidden] { display: none !important; }
+    @keyframes drawLine { from { stroke-dashoffset: 1200; } to { stroke-dashoffset: 0; } }
+    @keyframes fadeUp { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+    .animate-draw { stroke-dasharray: 1200; stroke-dashoffset: 0; animation: drawLine 0.9s cubic-bezier(0.22, 1, 0.36, 1); }
+    .animate-fade { animation: fadeUp 0.5s ease-out; }
+  </style>
+</head>
+<body class="bg-[#FAF8F4] text-[#142320] font-body min-h-screen flex antialiased">
+  <!-- Full-Access Director Sidebar -->
+  <aside class="w-64 shrink-0 bg-white border-r border-[#E8E3D9] min-h-screen flex flex-col justify-between">
+    <div class="p-4 flex flex-col gap-6">
+      <a href="../02-admin-dashboard/AdminDashboard.html" class="flex items-center gap-3 px-2 py-1">
+        <img src="https://lh3.googleusercontent.com/aida/ALJJyrCgZwasW1cER6K19aTpcXQgotl83R4qsKv5GKm9s6XCuIfNQhvGuq9NAK3CwQXYl2BIXQY0BWzdSZYm2nm5Ok2yG05uGc7ch5I_1uckEDAP5x2bG9k4WEjtuUgOPVDAyLH3s61pOYqMdeBLk1zIienXAOrAGmVwb0VPNK9gUMhOMwYtz9GnYDRu3iLYKJj6AgfunFti17UFSdQynUeUhwrkSBFBLmpALJLkoZd7j9LO479Hxg" alt="Fatuga School" class="w-9 h-9 rounded object-cover border border-[#E8E3D9]" data-stitch-original-src="860606415c907a97===../../images/fatuga_logo.jpg">
+        <div>
+          <span class="font-headline text-headline-sm text-[#0B3B36] block">Fatuga School</span>
+          <span class="font-body text-body-sm text-[#667370]">Executive ERP · ETB</span>
+        </div>
+      </a>
+      <nav aria-label="Main navigation" class="flex flex-col gap-1">
+        <a href="../02-admin-dashboard/AdminDashboard.html" class="flex items-center gap-3 px-3 py-2 rounded bg-[#0B3B36] text-white font-label text-label-lg">
+          <i data-lucide="layout-dashboard" class="w-4 h-4 text-[#E6C96A]" stroke-width="1.5"></i>
+          <span>Dashboard</span>
+        </a>
+        <a href="../03-admissions/Admissions.html" class="flex items-center justify-between px-3 py-2 rounded text-[#556360] hover:bg-[#FAF8F4] hover:text-[#0B3B36] font-label text-label-lg transition-colors">
+          <span class="flex items-center gap-3"><i data-lucide="user-check" class="w-4 h-4" stroke-width="1.5"></i><span>Admissions</span></span>
+          <span class="px-2 py-0.5 rounded-full bg-[#F6EFE0] text-[#7A5C0A] text-label-sm tabular-nums">8</span>
+        </a>
+        <a href="../04-students-list/StudentsList.html" class="flex items-center gap-3 px-3 py-2 rounded text-[#556360] hover:bg-[#FAF8F4] hover:text-[#0B3B36] font-label text-label-lg transition-colors">
+          <i data-lucide="users" class="w-4 h-4" stroke-width="1.5"></i>
+          <span>Students</span>
+        </a>
+        <a href="../06-classes-timetable/ClassesTimetable.html" class="flex items-center gap-3 px-3 py-2 rounded text-[#556360] hover:bg-[#FAF8F4] hover:text-[#0B3B36] font-label text-label-lg transition-colors">
+          <i data-lucide="calendar-range" class="w-4 h-4" stroke-width="1.5"></i>
+          <span>Classes &amp; Timetable</span>
+        </a>
+        <a href="../07-attendance/Attendance.html" class="flex items-center gap-3 px-3 py-2 rounded text-[#556360] hover:bg-[#FAF8F4] hover:text-[#0B3B36] font-label text-label-lg transition-colors">
+          <i data-lucide="clipboard-check" class="w-4 h-4" stroke-width="1.5"></i>
+          <span>Attendance</span>
+        </a>
+        <a href="../08-exams-gradebook/ExamsGradebook.html" class="flex items-center gap-3 px-3 py-2 rounded text-[#556360] hover:bg-[#FAF8F4] hover:text-[#0B3B36] font-label text-label-lg transition-colors">
+          <i data-lucide="table-2" class="w-4 h-4" stroke-width="1.5"></i>
+          <span>Exams &amp; Gradebook</span>
+        </a>
+        <a href="../09-fees-payments/FeesPayments.html" class="flex items-center gap-3 px-3 py-2 rounded text-[#556360] hover:bg-[#FAF8F4] hover:text-[#0B3B36] font-label text-label-lg transition-colors">
+          <i data-lucide="wallet" class="w-4 h-4" stroke-width="1.5"></i>
+          <span>Fees &amp; Payments</span>
+        </a>
+        <a href="../10-expenses-cashier-closing/ExpensesCashierClosing.html" class="flex items-center gap-3 px-3 py-2 rounded text-[#556360] hover:bg-[#FAF8F4] hover:text-[#0B3B36] font-label text-label-lg transition-colors">
+          <i data-lucide="receipt" class="w-4 h-4" stroke-width="1.5"></i>
+          <span>Expenses &amp; Closing</span>
+        </a>
+        <a href="../11-staff-hr/StaffHR.html" class="flex items-center gap-3 px-3 py-2 rounded text-[#556360] hover:bg-[#FAF8F4] hover:text-[#0B3B36] font-label text-label-lg transition-colors">
+          <i data-lucide="briefcase" class="w-4 h-4" stroke-width="1.5"></i>
+          <span>Staff &amp; HR</span>
+        </a>
+        <a href="../13-reports-settings/ReportsSettings.html" class="flex items-center gap-3 px-3 py-2 rounded text-[#556360] hover:bg-[#FAF8F4] hover:text-[#0B3B36] font-label text-label-lg transition-colors">
+          <i data-lucide="sliders-horizontal" class="w-4 h-4" stroke-width="1.5"></i>
+          <span>Reports &amp; Settings</span>
+        </a>
+      </nav>
+    </div>
+
+    <div class="p-4 border-t border-[#E8E3D9] flex flex-col gap-2">
+      <a href="../05-student-profile/StudentProfile.html" class="flex items-center gap-2 px-3 py-2 rounded text-body-sm text-[#0B3B36] hover:bg-[#FAF8F4] font-label text-label-md">
+        <i data-lucide="graduation-cap" class="w-4 h-4 text-[#C9A227]" stroke-width="1.5"></i>
+        <span>Parent Portal View</span>
+      </a>
+      <a href="../01-login/Login.html" class="flex items-center gap-2 px-3 py-2 rounded text-body-sm text-[#667370] hover:bg-[#FAF8F4] font-label text-label-md">
+        <i data-lucide="log-out" class="w-4 h-4" stroke-width="1.5"></i>
+        <span>Sign Out</span>
+      </a>
+    </div>
+  </aside>
+
+  <div class="flex-1 flex flex-col min-w-0">
+    <!-- Calm Executive Top Bar -->
+    <header class="h-16 bg-white/90 backdrop-blur border-b border-[#E8E3D9] px-8 flex items-center justify-between gap-4 sticky top-0 z-20">
+      <div class="relative w-80">
+        <i data-lucide="search" class="w-4 h-4 text-[#667370] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" stroke-width="1.5"></i>
+        <input type="search" placeholder="Search students, receipts, classes..." class="w-full pl-9 pr-3 py-1.5 rounded border border-[#E8E3D9] bg-[#FAF8F4] text-body-md text-[#142320] placeholder:text-[#667370] focus:border-[#0B3B36] focus:ring-1 focus:ring-[#0B3B36]">
+      </div>
+      <div class="flex items-center gap-3">
+        <select aria-label="Academic Year and Term" class="px-3 py-1.5 rounded border border-[#E8E3D9] bg-white text-label-md text-[#142320] focus:border-[#0B3B36]">
+          <option>2026/27 (2019 EC) · Term 2</option>
+          <option>2026/27 (2019 EC) · Term 1</option>
+        </select>
+        <select aria-label="Language switcher" onchange="setRtl(this.value)" class="px-2.5 py-1.5 rounded border border-[#E8E3D9] bg-white text-label-md text-[#142320] focus:border-[#0B3B36]">
+          <option value="en">English</option>
+          <option value="so">Soomaali</option>
+          <option value="am">አማርኛ</option>
+          <option value="ar">العربية</option>
+        </select>
+        <button type="button" aria-label="Notifications" class="relative w-9 h-9 rounded border border-[#E8E3D9] bg-white hover:bg-[#FAF8F4] flex items-center justify-center text-[#556360] cursor-pointer">
+          <i data-lucide="bell" class="w-4 h-4" stroke-width="1.5"></i>
+          <span class="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-[#C9A227] text-[#0B3B36] font-semibold text-[11px] flex items-center justify-center tabular-nums">5</span>
+        </button>
+        <div class="flex items-center gap-2.5 pl-3 border-l border-[#E8E3D9]">
+          <div class="w-8 h-8 rounded-full bg-[#0B3B36] text-[#E6C96A] flex items-center justify-center font-label text-label-md border border-[#C9A227]/40">AM</div>
+          <div class="hidden xl:block">
+            <p class="font-label text-label-md text-[#142320] leading-tight">Abdirahman M.</p>
+            <p class="font-body text-body-sm text-[#667370] leading-tight">School Director</p>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <main class="p-8 max-w-[1320px] w-full mx-auto flex flex-col gap-7">
+      <!-- 1. HERO: Deep Emerald #0B3B36 + Subtle Gold #C9A227 + 4 Big Numbers + 7. Quick Actions -->
+      <section class="rounded-md bg-[#0B3B36] text-white p-7 shadow-sm border border-[#134E48] flex flex-col gap-6">
+        <div class="flex flex-wrap items-center justify-between gap-4">
+          <div class="flex flex-col gap-1">
+            <div class="inline-flex items-center gap-2 text-[#E6C96A] font-label text-label-sm uppercase tracking-widest">
+              <i data-lucide="sparkles" class="w-3.5 h-3.5" stroke-width="1.5"></i>
+              <span>Thursday, 17 December 2026 · 08 Tahsas 2019 EC</span>
+            </div>
+            <h1 class="font-headline text-3xl font-bold tracking-tight text-white" id="page-title">Good morning, Abdirahman</h1>
+          </div>
+
+          <!-- 7. QUICK ACTIONS -->
+          <div class="flex flex-wrap items-center gap-2">
+            <a href="../04-students-list/StudentsList.html" class="inline-flex items-center gap-2 px-3.5 py-2 rounded bg-white/10 hover:bg-white/15 border border-white/15 font-label text-label-md text-white transition-colors">
+              <i data-lucide="user-plus" class="w-4 h-4 text-[#E6C96A]" stroke-width="1.5"></i>
+              <span>Add Student</span>
+            </a>
+            <a href="../09-fees-payments/FeesPayments.html" class="inline-flex items-center gap-2 px-3.5 py-2 rounded bg-[#C9A227] hover:bg-[#B8921F] font-label text-label-md text-[#0B3B36] font-semibold transition-colors">
+              <i data-lucide="credit-card" class="w-4 h-4" stroke-width="1.5"></i>
+              <span>Record Payment</span>
+            </a>
+            <button type="button" onclick="openAnnouncementModal()" class="inline-flex items-center gap-2 px-3.5 py-2 rounded bg-white/10 hover:bg-white/15 border border-white/15 font-label text-label-md text-white cursor-pointer transition-colors">
+              <i data-lucide="megaphone" class="w-4 h-4 text-[#E6C96A]" stroke-width="1.5"></i>
+              <span>Send Announcement</span>
+            </button>
+            <a href="../13-reports-settings/ReportsSettings.html" class="inline-flex items-center gap-2 px-3.5 py-2 rounded bg-white/10 hover:bg-white/15 border border-white/15 font-label text-label-md text-white transition-colors">
+              <i data-lucide="bar-chart-3" class="w-4 h-4 text-[#E6C96A]" stroke-width="1.5"></i>
+              <span>View Reports</span>
+            </a>
+          </div>
+        </div>
+
+        <!-- 4 Executive KPI Numbers -->
+        <div class="grid grid-cols-4 gap-5 pt-5 border-t border-white/15">
+          <a href="../07-attendance/Attendance.html" class="group flex flex-col gap-1.5 pr-4 border-r border-white/10">
+            <span class="font-label text-label-md text-[#B8D4CE]">Students Present Today</span>
+            <div class="flex items-baseline gap-2">
+              <span class="font-headline text-2xl font-bold text-white tabular-nums group-hover:text-[#E6C96A] transition-colors">1,351</span>
+              <span class="text-body-sm text-[#B8D4CE] tabular-nums">/ 1,428</span>
+            </div>
+            <span class="inline-flex items-center gap-1 text-label-sm text-[#8CE0B5] tabular-nums">▲ 2.4% vs last month</span>
+          </a>
+
+          <a href="../09-fees-payments/FeesPayments.html" class="group flex flex-col gap-1.5 pr-4 border-r border-white/10">
+            <span class="font-label text-label-md text-[#B8D4CE]">Fees Collected This Month</span>
+            <span class="font-headline text-2xl font-bold text-white tabular-nums group-hover:text-[#E6C96A] transition-colors">ETB 2,840,500</span>
+            <span class="inline-flex items-center gap-1 text-label-sm text-[#8CE0B5] tabular-nums">▲ 11.8% vs last month</span>
+          </a>
+
+          <a href="../09-fees-payments/FeesPayments.html" class="group flex flex-col gap-1.5 pr-4 border-r border-white/10">
+            <span class="font-label text-label-md text-[#B8D4CE]">Outstanding Fees</span>
+            <span class="font-headline text-2xl font-bold text-[#E6C96A] tabular-nums">ETB 318,400</span>
+            <span class="inline-flex items-center gap-1 text-label-sm text-[#8CE0B5] tabular-nums">▼ 14.2% vs last month</span>
+          </a>
+
+          <a href="../10-expenses-cashier-closing/ExpensesCashierClosing.html" class="group flex flex-col gap-1.5">
+            <span class="font-label text-label-md text-[#B8D4CE]">Net Profit</span>
+            <span class="font-headline text-2xl font-bold text-white tabular-nums group-hover:text-[#E6C96A] transition-colors">ETB 1,412,300</span>
+            <span class="inline-flex items-center gap-1 text-label-sm text-[#8CE0B5] tabular-nums">▲ 8.6% vs last month</span>
+          </a>
+        </div>
+      </section>
+
+      <!-- 2. NEEDS YOUR DECISION (7 cols) + 4. SCHOOL PULSE GAUGE (5 cols) -->
+      <section class="grid grid-cols-12 gap-6 items-stretch">
+        <!-- Needs Your Decision -->
+        <div class="col-span-7 bg-white rounded-md border border-[#E8E3D9] shadow-sm overflow-hidden flex flex-col">
+          <div class="px-6 py-4 border-b border-[#E8E3D9] flex items-center justify-between">
+            <div class="flex items-center gap-2.5">
+              <i data-lucide="shield-alert" class="w-5 h-5 text-[#9A7410]" stroke-width="1.5"></i>
+              <h2 class="font-headline text-headline-md text-[#142320]">Needs Your Decision</h2>
+            </div>
+            <span class="px-2.5 py-0.5 rounded-full bg-[#F6EFE0] text-[#7A5C0A] font-label text-label-sm tabular-nums">5 urgent</span>
+          </div>
+
+          <div class="divide-y divide-[#F0ECE3] flex-1">
+            <div class="px-6 py-3.5 flex items-center justify-between gap-4 hover:bg-[#FAF8F4]">
+              <div class="flex items-center gap-3">
+                <span class="w-2 h-2 rounded-full bg-[#DC2626] shrink-0"></span>
+                <div>
+                  <p class="font-label text-label-md text-[#142320]">3 classes have no attendance taken today</p>
+                  <p class="font-body text-body-sm text-[#667370]">Grade 9-B, Grade 11-A, Grade 7-C · Morning roll overdue</p>
+                </div>
+              </div>
+              <a href="../07-attendance/Attendance.html" class="shrink-0 px-3 py-1.5 rounded bg-[#0B3B36] text-white hover:bg-[#134E48] font-label text-label-sm">Open Roll</a>
+            </div>
+
+            <div class="px-6 py-3.5 flex items-center justify-between gap-4 hover:bg-[#FAF8F4]">
+              <div class="flex items-center gap-3">
+                <span class="w-2 h-2 rounded-full bg-[#C9A227] shrink-0"></span>
+                <div>
+                  <p class="font-label text-label-md text-[#142320]">Grade 10-A Book Evaluation results to approve</p>
+                  <p class="font-body text-body-sm text-[#667370]">Submitted by Mohamed Ali · Ready for publishing</p>
+                </div>
+              </div>
+              <a href="../08-exams-gradebook/ExamsGradebook.html" class="shrink-0 px-3 py-1.5 rounded border border-[#E8E3D9] bg-white hover:bg-[#FAF8F4] font-label text-label-sm text-[#142320]">Approve</a>
+            </div>
+
+            <div class="px-6 py-3.5 flex items-center justify-between gap-4 hover:bg-[#FAF8F4]">
+              <div class="flex items-center gap-3">
+                <span class="w-2 h-2 rounded-full bg-[#C9A227] shrink-0"></span>
+                <div>
+                  <p class="font-label text-label-md text-[#142320]">Science Lab expense awaiting L2 approval</p>
+                  <p class="font-body text-body-sm text-[#667370]">ETB 18,500.00 · Requested by Selamawit Kebede</p>
+                </div>
+              </div>
+              <a href="../10-expenses-cashier-closing/ExpensesCashierClosing.html" class="shrink-0 px-3 py-1.5 rounded border border-[#E8E3D9] bg-white hover:bg-[#FAF8F4] font-label text-label-sm text-[#142320]">Approve</a>
+            </div>
+
+            <div class="px-6 py-3.5 flex items-center justify-between gap-4 hover:bg-[#FAF8F4]">
+              <div class="flex items-center gap-3">
+                <span class="w-2 h-2 rounded-full bg-[#0B3B36] shrink-0"></span>
+                <div>
+                  <p class="font-label text-label-md text-[#142320]">8 new admission applications to verify</p>
+                  <p class="font-body text-body-sm text-[#667370]">Includes 4 Grade 9 transfers ready to enroll</p>
+                </div>
+              </div>
+              <a href="../03-admissions/Admissions.html" class="shrink-0 px-3 py-1.5 rounded border border-[#E8E3D9] bg-white hover:bg-[#FAF8F4] font-label text-label-sm text-[#142320]">Verify</a>
+            </div>
+
+            <div class="px-6 py-3.5 flex items-center justify-between gap-4 hover:bg-[#FAF8F4]">
+              <div class="flex items-center gap-3">
+                <span class="w-2 h-2 rounded-full bg-[#DC2626] shrink-0"></span>
+                <div>
+                  <p class="font-label text-label-md text-[#142320]">12 students absent 3+ consecutive days</p>
+                  <p class="font-body text-body-sm text-[#667370]">Guardian SMS notifications queued for review</p>
+                </div>
+              </div>
+              <a href="../07-attendance/Attendance.html" class="shrink-0 px-3 py-1.5 rounded border border-[#E8E3D9] bg-white hover:bg-[#FAF8F4] font-label text-label-sm text-[#142320]">Inspect</a>
+            </div>
+          </div>
+        </div>
+
+        <!-- 4. SCHOOL PULSE: Elegant Gauge -->
+        <div class="col-span-5 bg-white rounded-md border border-[#E8E3D9] shadow-sm p-6 flex flex-col justify-between gap-4">
+          <div class="flex items-center justify-between">
+            <div>
+              <h2 class="font-headline text-headline-md text-[#142320]">School Pulse</h2>
+              <p class="font-body text-body-sm text-[#667370]">Composite institutional health index</p>
+            </div>
+            <span class="px-2.5 py-1 rounded-full bg-[#EAF5F2] text-[#0B3B36] font-label text-label-sm">▲ +3 pts</span>
+          </div>
+
+          <!-- Semicircle SVG Gauge -->
+          <div class="relative flex flex-col items-center justify-center py-2">
+            <svg viewBox="0 0 240 135" class="w-60 h-34" aria-label="School Pulse Gauge 91 out of 100">
+              <defs>
+                <linearGradient id="pulseGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                  <stop offset="0%" stop-color="#0B3B36"></stop>
+                  <stop offset="70%" stop-color="#0F766E"></stop>
+                  <stop offset="100%" stop-color="#C9A227"></stop>
+                </linearGradient>
+              </defs>
+              <path d="M 24 120 A 96 96 0 0 1 216 120" fill="none" stroke="#EFECE4" stroke-width="14" stroke-linecap="round"></path>
+              <path d="M 24 120 A 96 96 0 0 1 207 79" fill="none" stroke="url(#pulseGrad)" stroke-width="14" stroke-linecap="round" class="animate-draw"></path>
+            </svg>
+            <div class="absolute bottom-3 flex flex-col items-center">
+              <span class="font-headline text-4xl font-bold text-[#0B3B36] tabular-nums">91</span>
+              <span class="font-label text-label-sm text-[#667370]">out of 100</span>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-3 gap-3 pt-4 border-t border-[#E8E3D9]">
+            <div class="p-3 rounded bg-[#FAF8F4] border border-[#E8E3D9]">
+              <span class="font-body text-body-sm text-[#667370] block">Attendance</span>
+              <span class="font-headline text-headline-sm text-[#0B3B36] tabular-nums">94.6%</span>
+            </div>
+            <div class="p-3 rounded bg-[#FAF8F4] border border-[#E8E3D9]">
+              <span class="font-body text-body-sm text-[#667370] block">Academics</span>
+              <span class="font-headline text-headline-sm text-[#0B3B36] tabular-nums">88.4%</span>
+            </div>
+            <div class="p-3 rounded bg-[#FAF8F4] border border-[#E8E3D9]">
+              <span class="font-body text-body-sm text-[#667370] block">Finance</span>
+              <span class="font-headline text-headline-sm text-[#7A5C0A] tabular-nums">89.9%</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. FINANCIAL HEALTH: Smooth Gradient Area Chart + Ring Chart -->
+      <section class="grid grid-cols-12 gap-6 items-stretch">
+        <!-- Smooth Gradient Area Chart (Income vs Expenses) -->
+        <div class="col-span-8 bg-white rounded-md border border-[#E8E3D9] shadow-sm p-6 flex flex-col gap-4 relative">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 class="font-headline text-headline-md text-[#142320]">Financial Health · Income vs Expenses</h2>
+              <p class="font-body text-body-sm text-[#667370]">Hover any point for exact ETB totals</p>
+            </div>
+            <div class="flex items-center gap-4">
+              <div class="flex items-center gap-3 text-label-sm text-[#556360]">
+                <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[#0B3B36]"></span>Income</span>
+                <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[#C9A227]"></span>Expenses</span>
+              </div>
+              <div class="inline-flex rounded border border-[#E8E3D9] bg-[#FAF8F4] p-0.5" role="group" aria-label="Financial period">
+                <button type="button" id="fin-btn-weekly" onclick="setFinPeriod(&#39;weekly&#39;)" class="px-2.5 py-1 rounded text-[#667370] hover:text-[#142320] font-label text-label-sm cursor-pointer">Weekly</button>
+                <button type="button" id="fin-btn-monthly" onclick="setFinPeriod(&#39;monthly&#39;)" class="px-2.5 py-1 rounded bg-[#0B3B36] text-white font-label text-label-sm cursor-pointer">Monthly</button>
+                <button type="button" id="fin-btn-yearly" onclick="setFinPeriod(&#39;yearly&#39;)" class="px-2.5 py-1 rounded text-[#667370] hover:text-[#142320] font-label text-label-sm cursor-pointer">Yearly</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="relative h-56 w-full" id="area-chart-wrap">
+            <svg id="area-chart-svg" viewBox="0 0 720 210" class="w-full h-full overflow-visible"></svg>
+            <div id="area-tooltip" hidden class="pointer-events-none absolute z-30 bg-[#0B3B36] text-white rounded px-3 py-2 shadow-lg text-label-sm border border-[#C9A227]/40"></div>
+          </div>
+        </div>
+
+        <!-- Ring Chart: Paid / Partial / Not Paid -->
+        <div class="col-span-4 bg-white rounded-md border border-[#E8E3D9] shadow-sm p-6 flex flex-col justify-between gap-4">
+          <div>
+            <h2 class="font-headline text-headline-md text-[#142320]">Tuition Collection Mix</h2>
+            <p class="font-body text-body-sm text-[#667370]">1,428 enrolled students · Term 2</p>
+          </div>
+
+          <div class="flex items-center justify-center relative py-1">
+            <svg viewBox="0 0 180 180" class="w-44 h-44 -rotate-90" aria-label="Paid, Partial, Not Paid ring chart">
+              <circle cx="90" cy="90" r="68" fill="none" stroke="#EFECE4" stroke-width="18"></circle>
+              <!-- Paid 78% (circumference 427.25 -> 333.2) -->
+              <circle cx="90" cy="90" r="68" fill="none" stroke="#0B3B36" stroke-width="18" stroke-dasharray="333.2 427.25" stroke-dashoffset="0" class="transition-all duration-700"></circle>
+              <!-- Partial 15% (64.1) -->
+              <circle cx="90" cy="90" r="68" fill="none" stroke="#C9A227" stroke-width="18" stroke-dasharray="64.1 427.25" stroke-dashoffset="-333.2" class="transition-all duration-700"></circle>
+              <!-- Not Paid 7% (29.9) -->
+              <circle cx="90" cy="90" r="68" fill="none" stroke="#DC2626" stroke-width="18" stroke-dasharray="29.9 427.25" stroke-dashoffset="-397.3" class="transition-all duration-700"></circle>
+            </svg>
+            <div class="absolute inset-0 flex flex-col items-center justify-center">
+              <span class="font-headline text-2xl font-bold text-[#0B3B36] tabular-nums">78%</span>
+              <span class="font-body text-body-sm text-[#667370]">Fully Paid</span>
+            </div>
+          </div>
+
+          <div class="flex flex-col gap-2 pt-3 border-t border-[#E8E3D9] text-body-sm">
+            <div class="flex items-center justify-between"><span class="inline-flex items-center gap-2 text-[#142320]"><span class="w-2.5 h-2.5 rounded-full bg-[#0B3B36]"></span>Paid</span><span class="font-semibold tabular-nums">1,114 (78%)</span></div>
+            <div class="flex items-center justify-between"><span class="inline-flex items-center gap-2 text-[#142320]"><span class="w-2.5 h-2.5 rounded-full bg-[#C9A227]"></span>Partial</span><span class="font-semibold tabular-nums">214 (15%)</span></div>
+            <div class="flex items-center justify-between"><span class="inline-flex items-center gap-2 text-[#142320]"><span class="w-2.5 h-2.5 rounded-full bg-[#DC2626]"></span>Not Paid</span><span class="font-semibold tabular-nums">100 (7%)</span></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 5. CLASS LEADERBOARD (7 cols) + 6. AT-RISK STUDENTS (5 cols) -->
+      <section class="grid grid-cols-12 gap-6 items-start">
+        <!-- Class Leaderboard -->
+        <div class="col-span-7 bg-white rounded-md border border-[#E8E3D9] shadow-sm overflow-hidden">
+          <div class="px-6 py-4 border-b border-[#E8E3D9] flex items-center justify-between">
+            <div>
+              <h2 class="font-headline text-headline-md text-[#142320]">Class Leaderboard</h2>
+              <p class="font-body text-body-sm text-[#667370]">Ranked by Attendance, Average Grade &amp; Fee Payment · Click row to open class</p>
+            </div>
+            <a href="../06-classes-timetable/ClassesTimetable.html" class="font-label text-label-sm text-[#0B3B36] hover:underline">All Classes →</a>
+          </div>
+          <table class="w-full text-left border-collapse">
+            <thead class="bg-[#FAF8F4] border-b border-[#E8E3D9]">
+              <tr>
+                <th class="px-5 py-2.5 font-label text-label-sm text-[#667370]">Rank &amp; Class</th>
+                <th class="px-4 py-2.5 font-label text-label-sm text-[#667370] text-right">Attendance</th>
+                <th class="px-4 py-2.5 font-label text-label-sm text-[#667370] text-right">Avg Grade</th>
+                <th class="px-4 py-2.5 font-label text-label-sm text-[#667370] text-right">Payment</th>
+                <th class="px-5 py-2.5 font-label text-label-sm text-[#667370] text-right">Status</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-[#F0ECE3]">
+              <tr onclick="window.location=&#39;../06-classes-timetable/ClassesTimetable.html&#39;" class="hover:bg-[#FAF8F4] cursor-pointer">
+                <td class="px-5 py-3 font-label text-label-md text-[#142320]">1. Grade 12 - A</td>
+                <td class="px-4 py-3 text-right tabular-nums text-body-md">97.2%</td>
+                <td class="px-4 py-3 text-right tabular-nums text-body-md">94.0%</td>
+                <td class="px-4 py-3 text-right tabular-nums text-body-md">96.0%</td>
+                <td class="px-5 py-3 text-right"><span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#F6EFE0] text-[#7A5C0A] font-label text-label-sm"><i data-lucide="award" class="w-3.5 h-3.5" stroke-width="1.5"></i>Top Class</span></td>
+              </tr>
+              <tr onclick="window.location=&#39;../06-classes-timetable/ClassesTimetable.html&#39;" class="hover:bg-[#FAF8F4] cursor-pointer">
+                <td class="px-5 py-3 font-label text-label-md text-[#142320]">2. Grade 10 - A</td>
+                <td class="px-4 py-3 text-right tabular-nums text-body-md">95.2%</td>
+                <td class="px-4 py-3 text-right tabular-nums text-body-md">91.4%</td>
+                <td class="px-4 py-3 text-right tabular-nums text-body-md">86.7%</td>
+                <td class="px-5 py-3 text-right"><span class="px-2.5 py-0.5 rounded-full bg-[#EAF5F2] text-[#0B3B36] font-label text-label-sm">Strong</span></td>
+              </tr>
+              <tr onclick="window.location=&#39;../06-classes-timetable/ClassesTimetable.html&#39;" class="hover:bg-[#FAF8F4] cursor-pointer">
+                <td class="px-5 py-3 font-label text-label-md text-[#142320]">3. Grade 9 - A</td>
+                <td class="px-4 py-3 text-right tabular-nums text-body-md">96.0%</td>
+                <td class="px-4 py-3 text-right tabular-nums text-body-md">89.0%</td>
+                <td class="px-4 py-3 text-right tabular-nums text-body-md">94.0%</td>
+                <td class="px-5 py-3 text-right"><span class="px-2.5 py-0.5 rounded-full bg-[#EAF5F2] text-[#0B3B36] font-label text-label-sm">Strong</span></td>
+              </tr>
+              <tr onclick="window.location=&#39;../06-classes-timetable/ClassesTimetable.html&#39;" class="hover:bg-[#FAF8F4] cursor-pointer">
+                <td class="px-5 py-3 font-label text-label-md text-[#142320]">4. Grade 11 - A</td>
+                <td class="px-4 py-3 text-right tabular-nums text-body-md text-[#B91C1C]">71.4%</td>
+                <td class="px-4 py-3 text-right tabular-nums text-body-md">88.0%</td>
+                <td class="px-4 py-3 text-right tabular-nums text-body-md text-[#B91C1C]">68.0%</td>
+                <td class="px-5 py-3 text-right"><span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#FEE2E2] text-[#991B1B] font-label text-label-sm"><i data-lucide="flag" class="w-3.5 h-3.5" stroke-width="1.5"></i>Flagged</span></td>
+              </tr>
+              <tr onclick="window.location=&#39;../06-classes-timetable/ClassesTimetable.html&#39;" class="hover:bg-[#FAF8F4] cursor-pointer">
+                <td class="px-5 py-3 font-label text-label-md text-[#142320]">5. Grade 7 - C</td>
+                <td class="px-4 py-3 text-right tabular-nums text-body-md text-[#B91C1C]">69.0%</td>
+                <td class="px-4 py-3 text-right tabular-nums text-body-md">76.2%</td>
+                <td class="px-4 py-3 text-right tabular-nums text-body-md">81.0%</td>
+                <td class="px-5 py-3 text-right"><span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#FEE2E2] text-[#991B1B] font-label text-label-sm"><i data-lucide="flag" class="w-3.5 h-3.5" stroke-width="1.5"></i>Flagged</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- 6. AT-RISK STUDENTS -->
+        <div class="col-span-5 bg-white rounded-md border border-[#E8E3D9] shadow-sm overflow-hidden">
+          <div class="px-6 py-4 border-b border-[#E8E3D9] flex items-center justify-between">
+            <div>
+              <h2 class="font-headline text-headline-md text-[#142320]">At-Risk Students</h2>
+              <p class="font-body text-body-sm text-[#667370]">Click any student to open 05. Student Profile</p>
+            </div>
+            <span class="px-2.5 py-0.5 rounded-full bg-[#FEE2E2] text-[#991B1B] font-label text-label-sm tabular-nums">4 flagged</span>
+          </div>
+
+          <div class="divide-y divide-[#F0ECE3]">
+            <a href="../05-student-profile/StudentProfile.html" class="px-6 py-3.5 flex items-center justify-between gap-3 hover:bg-[#FAF8F4]">
+              <div>
+                <p class="font-label text-label-md text-[#142320]">Dawit Bekele Tadesse · Grade 10-A</p>
+                <p class="font-body text-body-sm text-[#B91C1C]">4 unexcused absences in 14 days (84.2%)</p>
+              </div>
+              <i data-lucide="chevron-right" class="w-4 h-4 text-[#667370]" stroke-width="1.5"></i>
+            </a>
+
+            <a href="../05-student-profile/StudentProfile.html" class="px-6 py-3.5 flex items-center justify-between gap-3 hover:bg-[#FAF8F4]">
+              <div>
+                <p class="font-label text-label-md text-[#142320]">Muna Ismail Warsame · Grade 10-A</p>
+                <p class="font-body text-body-sm text-[#7A5C0A]">Falling grades · Science quiz avg dropped to 7.4</p>
+              </div>
+              <i data-lucide="chevron-right" class="w-4 h-4 text-[#667370]" stroke-width="1.5"></i>
+            </a>
+
+            <a href="../05-student-profile/StudentProfile.html" class="px-6 py-3.5 flex items-center justify-between gap-3 hover:bg-[#FAF8F4]">
+              <div>
+                <p class="font-label text-label-md text-[#142320]">Hassan Omar Farah · Grade 11-A</p>
+                <p class="font-body text-body-sm text-[#B91C1C]">Overdue fees · ETB 4,500 remaining (Term 2)</p>
+              </div>
+              <i data-lucide="chevron-right" class="w-4 h-4 text-[#667370]" stroke-width="1.5"></i>
+            </a>
+
+            <a href="../05-student-profile/StudentProfile.html" class="px-6 py-3.5 flex items-center justify-between gap-3 hover:bg-[#FAF8F4]">
+              <div>
+                <p class="font-label text-label-md text-[#142320]">Liban Ahmed Duale · Grade 10-A</p>
+                <p class="font-body text-body-sm text-[#7A5C0A]">2 early dismissals + Math dropped to 7.8</p>
+              </div>
+              <i data-lucide="chevron-right" class="w-4 h-4 text-[#667370]" stroke-width="1.5"></i>
+            </a>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Send Announcement Modal -->
+  <div id="announcement-modal" hidden class="fixed inset-0 z-50 bg-[#0B3B36]/40 flex items-center justify-center p-6">
+    <div class="bg-white rounded-md border border-[#E8E3D9] w-full max-w-md p-6 flex flex-col gap-4 shadow-xl">
+      <div class="flex items-center justify-between">
+        <h3 class="font-headline text-headline-md text-[#142320]">Send Announcement</h3>
+        <button type="button" onclick="closeAnnouncementModal()" aria-label="Close modal" class="w-8 h-8 rounded hover:bg-[#FAF8F4] flex items-center justify-center text-[#667370] cursor-pointer">
+          <i data-lucide="x" class="w-4 h-4" stroke-width="1.5"></i>
+        </button>
+      </div>
+      <select class="px-3 py-2 rounded border border-[#E8E3D9] bg-[#FAF8F4] text-body-md text-[#142320]">
+        <option>All Parents &amp; Staff</option>
+        <option>Teachers Only</option>
+        <option>Grade 10 Parents</option>
+      </select>
+      <textarea rows="3" placeholder="Write announcement (English, Soomaali, አማርኛ, or العربية)..." class="w-full p-3 rounded border border-[#E8E3D9] bg-[#FAF8F4] text-body-md text-[#142320]"></textarea>
+      <div class="flex justify-end gap-2">
+        <button type="button" onclick="closeAnnouncementModal()" class="px-4 py-2 rounded border border-[#E8E3D9] bg-white font-label text-label-md cursor-pointer">Cancel</button>
+        <button type="button" onclick="closeAnnouncementModal()" class="px-4 py-2 rounded bg-[#0B3B36] text-white font-label text-label-md cursor-pointer">Send Now</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const FIN_SERIES = {
+      weekly: {
+        labels: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'],
+        income: [185000, 210000, 248000, 196000, 274000],
+        expenses: [62000, 74000, 58000, 81000, 69000]
+      },
+      monthly: {
+        labels: ['Sep / Mes', 'Oct / Tik', 'Nov / Hid', 'Dec / Tah', 'Jan (Proj)'],
+        income: [680000, 540000, 610000, 790000, 520000],
+        expenses: [290000, 310000, 335000, 265000, 240000]
+      },
+      yearly: {
+        labels: ['2022/23', '2023/24', '2024/25', '2025/26', '2026/27'],
+        income: [4200000, 5100000, 5850000, 6420000, 7150000],
+        expenses: [2400000, 2750000, 3100000, 3320000, 3580000]
+      }
+    };
+
+    function setRtl(lang) {
+      document.documentElement.lang = lang;
+      document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+    }
+
+    function openAnnouncementModal() {
+      document.getElementById('announcement-modal').hidden = false;
+    }
+
+    function closeAnnouncementModal() {
+      document.getElementById('announcement-modal').hidden = true;
+    }
+
+    function buildSmoothPath(pts) {
+      if (!pts.length) return '';
+      let d = `M ${pts[0].x} ${pts[0].y}`;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const p0 = pts[i], p1 = pts[i + 1];
+        const cx = (p0.x + p1.x) / 2;
+        d += ` C ${cx} ${p0.y}, ${cx} ${p1.y}, ${p1.x} ${p1.y}`;
+      }
+      return d;
+    }
+
+    function setFinPeriod(period) {
+      ['weekly', 'monthly', 'yearly'].forEach(p => {
+        document.getElementById('fin-btn-' + p).className = p === period
+          ? 'px-2.5 py-1 rounded bg-[#0B3B36] text-white font-label text-label-sm cursor-pointer'
+          : 'px-2.5 py-1 rounded text-[#667370] hover:text-[#142320] font-label text-label-sm cursor-pointer';
+      });
+      renderAreaChart(period);
+    }
+
+    function renderAreaChart(period) {
+      const data = FIN_SERIES[period];
+      const svg = document.getElementById('area-chart-svg');
+      const W = 720, H = 210, padL = 16, padR = 16, padT = 16, padB = 30;
+      const maxVal = Math.max(...data.income, ...data.expenses) * 1.15;
+      const stepX = (W - padL - padR) / (data.labels.length - 1);
+
+      const incPts = data.income.map((v, i) => ({
+        x: padL + i * stepX,
+        y: padT + (H - padT - padB) * (1 - v / maxVal),
+        v
+      }));
+      const expPts = data.expenses.map((v, i) => ({
+        x: padL + i * stepX,
+        y: padT + (H - padT - padB) * (1 - v / maxVal),
+        v
+      }));
+
+      const incLine = buildSmoothPath(incPts);
+      const expLine = buildSmoothPath(expPts);
+      const baseY = H - padB;
+      const incArea = `${incLine} L ${incPts[incPts.length - 1].x} ${baseY} L ${incPts[0].x} ${baseY} Z`;
+      const expArea = `${expLine} L ${expPts[expPts.length - 1].x} ${baseY} L ${expPts[0].x} ${baseY} Z`;
+
+      svg.innerHTML = `
+        <defs>
+          <linearGradient id="incGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#0B3B36" stop-opacity="0.22"/>
+            <stop offset="100%" stop-color="#0B3B36" stop-opacity="0.0"/>
+          </linearGradient>
+          <linearGradient id="expGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#C9A227" stop-opacity="0.24"/>
+            <stop offset="100%" stop-color="#C9A227" stop-opacity="0.0"/>
+          </linearGradient>
+        </defs>
+        ${[0.25, 0.5, 0.75, 1].map(f => {
+          const y = padT + (H - padT - padB) * (1 - f);
+          return `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#EFECE4" stroke-dasharray="3 3"/>`;
+        }).join('')}
+        <path d="${incArea}" fill="url(#incGrad)"/>
+        <path d="${expArea}" fill="url(#expGrad)"/>
+        <path d="${incLine}" fill="none" stroke="#0B3B36" stroke-width="2.5" class="animate-draw"/>
+        <path d="${expLine}" fill="none" stroke="#C9A227" stroke-width="2.2" class="animate-draw"/>
+        ${data.labels.map((lbl, i) => `
+          <text x="${incPts[i].x}" y="${H - 8}" text-anchor="middle" fill="#667370" font-size="11">${lbl}</text>
+          <circle cx="${incPts[i].x}" cy="${incPts[i].y}" r="4" fill="#0B3B36" stroke="#FFFFFF" stroke-width="1.5"/>
+          <circle cx="${expPts[i].x}" cy="${expPts[i].y}" r="4" fill="#C9A227" stroke="#FFFFFF" stroke-width="1.5"/>
+          <rect x="${incPts[i].x - 36}" y="${padT}" width="72" height="${H - padT - padB}" fill="transparent" class="cursor-pointer"
+            onmouseenter="showAreaTooltip(${i}, '${period}', ${incPts[i].x}, ${incPts[i].y})"
+            onmouseleave="hideAreaTooltip()"/>
+        `).join('')}
+      `;
+    }
+
+    function showAreaTooltip(idx, period, svgX, svgY) {
+      const data = FIN_SERIES[period];
+      const tip = document.getElementById('area-tooltip');
+      const wrap = document.getElementById('area-chart-wrap');
+      tip.innerHTML = `
+        <div class="font-semibold text-[#E6C96A] mb-0.5">${data.labels[idx]}</div>
+        <div>Income: <span class="tabular-nums font-semibold">ETB ${data.income[idx].toLocaleString()}</span></div>
+        <div>Expenses: <span class="tabular-nums font-semibold">ETB ${data.expenses[idx].toLocaleString()}</span></div>
+      `;
+      tip.hidden = false;
+      const leftPx = Math.min(wrap.clientWidth - 170, Math.max(8, (svgX / 720) * wrap.clientWidth - 70));
+      const topPx = Math.max(4, (svgY / 210) * wrap.clientHeight - 56);
+      tip.style.left = leftPx + 'px';
+      tip.style.top = topPx + 'px';
+    }
+
+    function hideAreaTooltip() {
+      document.getElementById('area-tooltip').hidden = true;
+    }
+
+    renderAreaChart('monthly');
+    lucide.createIcons();
+  </script>
+
+
+</body></html>
