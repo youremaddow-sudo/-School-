@@ -12,13 +12,12 @@ import {
   X,
 } from 'lucide-react';
 import { useErp } from '../context/ErpContext';
-import { HALIMA_PORTRAIT_URL } from '../data/seedData';
 
 export function StudentProfilePage() {
   const {
     role,
+    classes,
     students,
-    setStudents,
     selectedStudentId,
     setSelectedStudentId,
     gradebookSheets,
@@ -28,26 +27,26 @@ export function StudentProfilePage() {
     receipts,
     setSelectedReceiptId,
     setCurrentPage,
-    showToast,
-    addAuditLog,
+    transferStudent,
+    withdrawStudent,
   } = useErp();
 
   const [tab, setTab] = useState<'overview' | 'academics' | 'family' | 'history'>('overview');
   const [attRange, setAttRange] = useState<'weekly' | 'monthly'>('weekly');
   const [actionModal, setActionModal] = useState<'transfer' | 'withdraw' | null>(null);
-  const [targetGrade, setTargetGrade] = useState('Grade 10-B');
+  const [targetClassId, setTargetClassId] = useState('');
   const [withdrawReason, setWithdrawReason] = useState('');
+  const [submittingAction, setSubmittingAction] = useState(false);
+
+  const activeClasses = useMemo(() => classes.filter((c) => !c.archived), [classes]);
 
   const student =
     students.find((s) => s.id === selectedStudentId) ||
-    students.find((s) => s.id === 'stu-halima') ||
     students[0];
-
-  const ledgerItem = feeLedger.find((f) => f.studentId === student.id);
-  const latestReceipt = receipts.find((r) => r.studentId === student.id) || receipts[0];
 
   // Published subject marks from Gradebook
   const publishedMarks = useMemo(() => {
+    if (!student) return [];
     const published = gradebookSheets.filter((g) => g.stage === 'Published');
     const entries: { subject: string; score: string; gradeLetter: string; sheetName: string }[] = [];
     for (const sh of published) {
@@ -72,77 +71,57 @@ export function StudentProfilePage() {
       }
     }
     return entries;
-  }, [gradebookSheets, student.id]);
+  }, [gradebookSheets, student]);
 
   const todaySchedule = useMemo(() => {
+    if (!student) return [];
     const slots = timetableSlots.filter((t) => t.className === student.grade && t.day === 'Mon');
     return periods.map((p) => {
       const slot = slots.find((s) => s.periodId === p.id);
       return { period: p, slot };
     });
-  }, [periods, student.grade, timetableSlots]);
+  }, [periods, student, timetableSlots]);
 
-  const attendanceBars =
+  if (!student) {
+    return (
+      <div className="bg-white rounded-md border border-[#E8E3D9] p-10 text-center text-[#667370]">
+        No student record selected yet. Register a student from the Students or Classes page.
+      </div>
+    );
+  }
+
+  const ledgerItem = feeLedger.find((f) => f.studentId === student.id);
+  const latestReceipt = receipts.find((r) => r.studentId === student.id) || receipts[0];
+
+  const attendanceBars: { label: string; pct: number }[] =
     attRange === 'weekly'
       ? [
-          { label: 'Mon', pct: 100 },
-          { label: 'Tue', pct: 95 },
-          { label: 'Wed', pct: 100 },
-          { label: 'Thu', pct: 92 },
-          { label: 'Fri', pct: 100 },
+          { label: 'Mon', pct: student.attendancePct },
+          { label: 'Tue', pct: student.attendancePct },
+          { label: 'Wed', pct: student.attendancePct },
+          { label: 'Thu', pct: student.attendancePct },
+          { label: 'Fri', pct: student.attendancePct },
         ]
-      : [
-          { label: 'Meskerem', pct: 98 },
-          { label: 'Tikimt', pct: 96 },
-          { label: 'Hidar', pct: 95 },
-          { label: 'Tahsas', pct: 97 },
-        ];
+      : [{ label: 'Current Term', pct: student.attendancePct }];
 
-  const handleTransfer = (e: React.FormEvent) => {
+  const handleTransfer = async (e: React.FormEvent) => {
     e.preventDefault();
-    setStudents((prev) =>
-      prev.map((s) =>
-        s.id === student.id
-          ? {
-              ...s,
-              grade: targetGrade,
-              history: [
-                { date: '17 Dec 2026', event: `Transferred to ${targetGrade}`, by: 'Abdirahman M.' },
-                ...s.history,
-              ],
-            }
-          : s
-      )
-    );
-    addAuditLog(`Transferred ${student.fullName} to ${targetGrade}`, 'Student Profile');
-    showToast(`${student.fullName} transferred to ${targetGrade}.`);
-    setActionModal(null);
+    if (!targetClassId) return;
+    setSubmittingAction(true);
+    const res = await transferStudent(student.id, targetClassId);
+    setSubmittingAction(false);
+    if (res.ok) setActionModal(null);
   };
 
-  const handleWithdraw = (e: React.FormEvent) => {
+  const handleWithdraw = async (e: React.FormEvent) => {
     e.preventDefault();
-    setStudents((prev) =>
-      prev.map((s) =>
-        s.id === student.id
-          ? {
-              ...s,
-              status: 'Withdrawn',
-              history: [
-                {
-                  date: '17 Dec 2026',
-                  event: `Withdrawn: ${withdrawReason || 'Parent requested clearance'}`,
-                  by: 'Abdirahman M.',
-                },
-                ...s.history,
-              ],
-            }
-          : s
-      )
-    );
-    addAuditLog(`Withdrew ${student.fullName}`, 'Student Profile');
-    showToast(`${student.fullName} marked as Withdrawn.`);
-    setWithdrawReason('');
-    setActionModal(null);
+    setSubmittingAction(true);
+    const res = await withdrawStudent(student.id, withdrawReason || 'Parent requested clearance');
+    setSubmittingAction(false);
+    if (res.ok) {
+      setWithdrawReason('');
+      setActionModal(null);
+    }
   };
 
   const showFeeInfo = role === 'admin';
@@ -172,9 +151,9 @@ export function StudentProfilePage() {
       {/* Identity Card */}
       <section className="bg-white rounded-lg border border-[#E8E3D9] p-6 flex flex-wrap items-center justify-between gap-6 shadow-sm">
         <div className="flex items-center gap-5">
-          {student.avatarUrl || student.id === 'stu-halima' ? (
+          {student.avatarUrl ? (
             <img
-              src={HALIMA_PORTRAIT_URL}
+              src={student.avatarUrl}
               alt={student.fullName}
               referrerPolicy="no-referrer"
               className="w-20 h-20 rounded-full object-cover border-2 border-[#C9A227]"
@@ -221,7 +200,8 @@ export function StudentProfilePage() {
             <button
               type="button"
               onClick={() => {
-                setTargetGrade(student.grade);
+                const firstOther = activeClasses.find((c) => c.id !== student.classId);
+                setTargetClassId(firstOther?.id || '');
                 setActionModal('transfer');
               }}
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded border border-[#E8E3D9] bg-white hover:bg-[#FAF8F4] font-label text-label-md text-[#0B3B36] cursor-pointer"
@@ -275,9 +255,9 @@ export function StudentProfilePage() {
           </div>
         )}
         <div className="bg-white rounded-md border border-[#E8E3D9] p-4">
-          <p className="font-label text-label-sm text-[#667370]">Class Rank &amp; Conduct</p>
-          <p className="font-headline text-2xl font-bold text-[#0B3B36] tabular-nums mt-1">3rd / 36</p>
-          <p className="text-body-sm text-[#0F766E] mt-0.5">Exemplary Conduct</p>
+          <p className="font-label text-label-sm text-[#667370]">Published Subjects</p>
+          <p className="font-headline text-2xl font-bold text-[#0B3B36] tabular-nums mt-1">{publishedMarks.length}</p>
+          <p className="text-body-sm text-[#0F766E] mt-0.5">{student.status}</p>
         </div>
       </div>
 
@@ -385,18 +365,18 @@ export function StudentProfilePage() {
                     <span>Tuition &amp; Receipt</span>
                   </h2>
                   <span className="font-mono text-mono-md text-[#0F766E]">
-                    {latestReceipt?.receiptNo || '#RCP-2026-1042'}
+                    {latestReceipt?.receiptNo || 'No receipt yet'}
                   </span>
                 </div>
                 <div className="p-3 rounded bg-[#FAF8F4] border border-[#E8E3D9] text-body-sm flex flex-col gap-1">
                   <div className="flex justify-between">
                     <span className="text-[#667370]">Plan</span>
-                    <span className="font-semibold">{ledgerItem?.planLabel || 'Term 2 Tuition'}</span>
+                    <span className="font-semibold">{ledgerItem?.planLabel || '—'}</span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-[#667370]">Paid So Far</span>
                     <span className="font-semibold tabular-nums text-[#16A34A]">
-                      ETB {(ledgerItem?.paidAmount ?? 4500).toLocaleString()}
+                      ETB {(ledgerItem?.paidAmount ?? 0).toLocaleString()}
                     </span>
                   </div>
                   <div className="flex justify-between">
@@ -549,15 +529,21 @@ export function StudentProfilePage() {
             </div>
             {actionModal === 'transfer' ? (
               <select
-                value={targetGrade}
-                onChange={(e) => setTargetGrade(e.target.value)}
-                className="px-3 py-2 rounded border border-[#E8E3D9]"
+                value={targetClassId}
+                onChange={(e) => setTargetClassId(e.target.value)}
+                className="px-3 py-2 rounded border border-[#E8E3D9] bg-white"
               >
-                <option>Grade 8-B</option>
-                <option>Grade 9-A</option>
-                <option>Grade 10-A</option>
-                <option>Grade 10-B</option>
-                <option>Grade 11-A</option>
+                {activeClasses.filter((c) => c.id !== student.classId).length === 0 ? (
+                  <option value="">No other active classes</option>
+                ) : (
+                  activeClasses
+                    .filter((c) => c.id !== student.classId)
+                    .map((cls) => (
+                      <option key={cls.id} value={cls.id}>
+                        {cls.name} ({cls.shift})
+                      </option>
+                    ))
+                )}
               </select>
             ) : (
               <textarea
@@ -575,11 +561,12 @@ export function StudentProfilePage() {
               </button>
               <button
                 type="submit"
-                className={`px-4 py-2 rounded text-white font-label cursor-pointer ${
+                disabled={submittingAction || (actionModal === 'transfer' && !targetClassId)}
+                className={`px-4 py-2 rounded text-white font-label cursor-pointer disabled:opacity-60 ${
                   actionModal === 'transfer' ? 'bg-[#0B3B36]' : 'bg-[#DC2626]'
                 }`}
               >
-                Confirm
+                {submittingAction ? 'Saving...' : 'Confirm'}
               </button>
             </div>
           </form>

@@ -8,18 +8,23 @@ import {
   deleteDoc,
   doc,
   getDoc,
-  getDocs,
+  getDocWithRetry,
   getSecondaryAuth,
   googleProvider,
+  isOfflineError,
   limit,
   onAuthStateChanged,
+  onSnapshot,
   query,
   serverTimestamp,
   setDoc,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
+  signOutSecondaryIfInitialized,
   updateDoc,
+  updateEmail,
+  updatePassword,
   usernameToEmail,
   where,
 } from '../firebase';
@@ -30,7 +35,10 @@ import {
   AttendanceCorrection,
   AttendanceRecord,
   AuditLogItem,
+  buildClassName,
   CashTransaction,
+  ClassLevelType,
+  ClassRoom,
   ErpRole,
   ExpenseItem,
   FeeLedgerItem,
@@ -42,7 +50,6 @@ import {
   PeriodDef,
   PortalAccount,
   PublishedMarkRecord,
-  SCHOOL_CLASS_OPTIONS,
   SalaryItem,
   SchoolSettings,
   StaffMember,
@@ -54,28 +61,31 @@ import {
   UserProfile,
 } from '../types/erp';
 import {
-  INITIAL_APPLICATIONS,
-  INITIAL_ATTENDANCE,
-  INITIAL_ATTENDANCE_CORRECTIONS,
-  INITIAL_AUDIT_LOGS,
-  INITIAL_EXPENSES,
-  INITIAL_FEE_LEDGER,
-  INITIAL_GRADEBOOK_SHEETS,
-  INITIAL_LEAVE_REQUESTS,
-  INITIAL_NOTIFICATIONS,
   INITIAL_PERIODS,
-  INITIAL_PORTAL_ACCOUNTS,
-  INITIAL_RECEIPTS,
-  INITIAL_SALARIES,
   INITIAL_SETTINGS,
-  INITIAL_STAFF,
   INITIAL_STUDENT_COLUMNS,
-  INITIAL_STUDENT_SHEETS,
-  INITIAL_STUDENTS,
-  INITIAL_TIMETABLE_SLOTS,
-  INITIAL_TRANSACTIONS,
   LANGUAGE_COPY,
 } from '../data/seedData';
+import {
+  mapAnnouncementDoc,
+  mapApplicationDoc,
+  mapAttendanceDoc,
+  mapAuditLogDoc,
+  mapClassDoc,
+  mapExpenseDoc,
+  mapFeeDoc,
+  mapGradeSheetDoc,
+  mapLeaveDoc,
+  mapPaymentDoc,
+  mapPortalAccountDoc,
+  mapPublishedMarkDoc,
+  mapSalaryDoc,
+  mapSettingsDoc,
+  mapStaffDoc,
+  mapStudentDoc,
+  mapTimetableDoc,
+  mapTransactionDoc,
+} from '../utils/firestoreMappers';
 
 export function getRoleHomePage(role: ErpRole): AppPage {
   switch (role) {
@@ -113,6 +123,32 @@ function generateSixDigits(): string {
   return String(Math.floor(100000 + Math.random() * 900000));
 }
 
+function getFirebaseErrorCode(error: unknown): string {
+  if (typeof error === 'object' && error !== null && 'code' in error) {
+    const code = (error as { code?: unknown }).code;
+    if (typeof code === 'string' && code.trim()) return code.trim();
+  }
+  return '';
+}
+
+function formatExactFirebaseError(error: unknown, stageLabel: string): string {
+  const code = getFirebaseErrorCode(error);
+  const message =
+    error instanceof Error
+      ? error.message
+      : typeof error === 'string'
+      ? error
+      : String(error);
+  if (code && !message.includes(code)) {
+    return `${stageLabel}: ${code} — ${message}`;
+  }
+  return `${stageLabel}: ${message}`;
+}
+
+function sleepMs(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 function scoreToLetter(val: string): string {
   const num = Number(val);
   if (val === '' || isNaN(num)) return val || '—';
@@ -131,6 +167,53 @@ interface CreatePortalAccountInput {
   classId?: string;
   studentId?: string;
   subLabel: string;
+}
+
+export interface ActionResult<T = void> {
+  ok: boolean;
+  error?: string;
+  data?: T;
+}
+
+export interface CreateClassInput {
+  levelType: ClassLevelType;
+  gradeName: string;
+  section: string;
+  shift: 'Morning' | 'Afternoon';
+  teacherUid?: string;
+  capacity?: number;
+  room?: string;
+}
+
+export interface RegisterStudentInput {
+  fullName: string;
+  gender: 'Female' | 'Male';
+  dob: string;
+  classId: string;
+  guardianName: string;
+  guardianPhone: string;
+  guardianRelation?: string;
+  address: string;
+  previousSchool?: string;
+  avatarUrl?: string;
+  createLogin?: boolean;
+}
+
+export interface RegisterStudentResult {
+  ok: boolean;
+  error?: string;
+  student?: StudentRecord;
+  account?: PortalAccount;
+  loginError?: string;
+}
+
+export interface BulkRegisterResult {
+  ok: boolean;
+  error?: string;
+  createdStudents: StudentRecord[];
+  createdAccounts: PortalAccount[];
+  errors: { name: string; error: string }[];
+  loginWarnings: { name: string; error: string }[];
 }
 
 interface ErpContextValue {
@@ -158,6 +241,8 @@ interface ErpContextValue {
   firebaseUser: User | null;
   authReady: boolean;
   isSyncing: boolean;
+  saveStatus: 'idle' | 'saving' | 'saved' | 'error';
+  saveError: string | null;
   lastSyncedAt: string | null;
   signInAdminWithGoogle: () => Promise<{ ok: boolean; error?: string; claimed?: boolean }>;
   signInWithSixDigit: (username: string, password: string) => Promise<{ ok: boolean; error?: string }>;
@@ -183,10 +268,24 @@ interface ErpContextValue {
   publishedMarks: PublishedMarkRecord[];
 
   // Core ERP Data
+  classes: ClassRoom[];
+  createClass: (input: CreateClassInput) => Promise<ActionResult<ClassRoom>>;
+  updateClass: (classId: string, patch: Partial<CreateClassInput>) => Promise<ActionResult<ClassRoom>>;
+  archiveClass: (classId: string, archived: boolean) => Promise<ActionResult>;
+  assignTeacherToClass: (classId: string, teacherUid: string) => Promise<ActionResult>;
+
   students: StudentRecord[];
   setStudents: React.Dispatch<React.SetStateAction<StudentRecord[]>>;
   saveStudentToCloud: (student: StudentRecord) => Promise<void>;
-  removeStudent: (studentId: string) => Promise<void>;
+  registerStudent: (input: RegisterStudentInput) => Promise<RegisterStudentResult>;
+  bulkRegisterStudents: (classId: string, rawLines: string[]) => Promise<BulkRegisterResult>;
+  editStudent: (
+    studentId: string,
+    patch: Partial<Pick<StudentRecord, 'fullName' | 'gender' | 'dob' | 'guardianName' | 'guardianPhone' | 'guardianRelation' | 'address' | 'previousSchool' | 'avatarUrl' | 'status'>>
+  ) => Promise<ActionResult<StudentRecord>>;
+  transferStudent: (studentId: string, targetClassId: string, note?: string) => Promise<ActionResult<StudentRecord>>;
+  withdrawStudent: (studentId: string, reason: string) => Promise<ActionResult<StudentRecord>>;
+  removeStudent: (studentId: string) => Promise<ActionResult>;
   studentSheets: StudentSheet[];
   setStudentSheets: React.Dispatch<React.SetStateAction<StudentSheet[]>>;
   studentColumns: StudentColumnDef[];
@@ -248,13 +347,40 @@ interface ErpContextValue {
   setLeaveRequests: React.Dispatch<React.SetStateAction<LeaveRequest[]>>;
   addStaffMember: (member: Omit<StaffMember, 'id'>) => void;
 
+  // Soft Delete & Recycle Bin (Admin restore / permanent delete)
+  deletedClasses: ClassRoom[];
+  deletedStudents: StudentRecord[];
+  deletedGradeSheets: GradebookSheet[];
+  deletedPayments: FeeReceipt[];
+  deletedStaff: StaffMember[];
+  softDeleteClass: (classId: string) => Promise<ActionResult>;
+  restoreClass: (classId: string) => Promise<ActionResult>;
+  permanentlyDeleteClass: (classId: string) => Promise<ActionResult>;
+  softDeleteStudent: (studentId: string) => Promise<ActionResult>;
+  restoreStudent: (studentId: string) => Promise<ActionResult>;
+  permanentlyDeleteStudent: (studentId: string) => Promise<ActionResult>;
+  softDeleteGradeSheet: (sheetId: string) => Promise<ActionResult>;
+  restoreGradeSheet: (sheetId: string) => Promise<ActionResult>;
+  permanentlyDeleteGradeSheet: (sheetId: string) => Promise<ActionResult>;
+  softDeletePayment: (paymentId: string) => Promise<ActionResult>;
+  restorePayment: (paymentId: string) => Promise<ActionResult>;
+  permanentlyDeletePayment: (paymentId: string) => Promise<ActionResult>;
+  softDeleteStaff: (staffId: string) => Promise<ActionResult>;
+  restoreStaff: (staffId: string) => Promise<ActionResult>;
+  permanentlyDeleteStaff: (staffId: string) => Promise<ActionResult>;
+
   portalAccounts: PortalAccount[];
   setPortalAccounts: React.Dispatch<React.SetStateAction<PortalAccount[]>>;
   createPortalAccount: (input: CreatePortalAccountInput) => Promise<{ ok: boolean; error?: string; account?: PortalAccount }>;
   togglePortalAccountStatus: (acc: PortalAccount) => Promise<void>;
   assignPortalAccountClass: (acc: PortalAccount, classId: string) => Promise<void>;
-  updatePortalAccountUsername: (acc: PortalAccount, username: string) => Promise<void>;
+  updatePortalAccountUsername: (acc: PortalAccount, username: string) => Promise<ActionResult>;
+  resetPortalAccountPassword: (acc: PortalAccount, newPassword: string) => Promise<ActionResult>;
   updatePortalAccountResetNote: (acc: PortalAccount, note: string) => Promise<void>;
+
+  saveApplicationToCloud: (app: AdmissionApplication) => Promise<ActionResult>;
+  saveLeaveRequestToCloud: (leave: LeaveRequest) => Promise<ActionResult>;
+  saveSettingsToCloud: (next: SchoolSettings) => Promise<ActionResult>;
 
   settings: SchoolSettings;
   setSettings: React.Dispatch<React.SetStateAction<SchoolSettings>>;
@@ -264,34 +390,6 @@ interface ErpContextValue {
 
 const ErpContext = createContext<ErpContextValue | null>(null);
 
-const INITIAL_ANNOUNCEMENTS: AnnouncementItem[] = [
-  {
-    id: 'ann-1',
-    title: 'Term 2 Mid-Term Results Published',
-    message: 'Grade 10-A Term 2 Mid-Term marks are now published. Students can review them on their portal.',
-    audience: 'students',
-    classId: 'grade-10-a',
-    createdBy: 'School Admin',
-    createdAt: '17 Dec 2026',
-  },
-  {
-    id: 'ann-2',
-    title: 'Teacher Attendance Deadline',
-    message: 'Please complete daily attendance registers before 09:00 AM every school day.',
-    audience: 'teachers',
-    createdBy: 'School Admin',
-    createdAt: '16 Dec 2026',
-  },
-  {
-    id: 'ann-3',
-    title: 'Term 2 Fee Reminder',
-    message: 'All outstanding balances should be reconciled at the Bursar Office before 25 Dec.',
-    audience: 'all',
-    createdBy: 'School Admin',
-    createdAt: '15 Dec 2026',
-  },
-];
-
 export function ErpProvider({ children }: { children: React.ReactNode }) {
   const [currentPage, setCurrentPageRaw] = useState<AppPage>('login');
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
@@ -299,45 +397,66 @@ export function ErpProvider({ children }: { children: React.ReactNode }) {
   const [language, setLanguageState] = useState<LanguageCode>('en');
   const [academicTerm, setAcademicTerm] = useState<string>('2026/27 (2019 EC) · Term 2');
   const [globalSearch, setGlobalSearch] = useState<string>('');
-  const [selectedStudentId, setSelectedStudentId] = useState<string>('stu-halima');
-  const [parentChildId, setParentChildId] = useState<string>('stu-halima');
-  const [selectedReceiptId, setSelectedReceiptId] = useState<string>('rcp-1');
+  const [selectedStudentId, setSelectedStudentId] = useState<string>('');
+  const [parentChildId, setParentChildId] = useState<string>('');
+  const [selectedReceiptId, setSelectedReceiptId] = useState<string>('');
 
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState<boolean>(false);
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
+  const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const authFlowBusyRef = useRef<boolean>(false);
+  const unsubsRef = useRef<Array<() => void>>([]);
+  const saveResetTimerRef = useRef<number | null>(null);
 
   const [toast, setToast] = useState<{ message: string; tone?: 'success' | 'warning' | 'error' } | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
-  const [notifications, setNotifications] = useState<NotificationItem[]>(INITIAL_NOTIFICATIONS);
-  const [announcements, setAnnouncements] = useState<AnnouncementItem[]>(INITIAL_ANNOUNCEMENTS);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [announcements, setAnnouncements] = useState<AnnouncementItem[]>([]);
   const [publishedMarks, setPublishedMarks] = useState<PublishedMarkRecord[]>([]);
 
-  const [students, setStudents] = useState<StudentRecord[]>(INITIAL_STUDENTS);
-  const [studentSheets, setStudentSheets] = useState<StudentSheet[]>(INITIAL_STUDENT_SHEETS);
+  const [rawClasses, setRawClasses] = useState<ClassRoom[]>([]);
+  const [rawStudents, setRawStudents] = useState<StudentRecord[]>([]);
+  const [studentSheets, setStudentSheets] = useState<StudentSheet[]>([]);
   const [studentColumns, setStudentColumns] = useState<StudentColumnDef[]>(INITIAL_STUDENT_COLUMNS);
-  const [applications, setApplications] = useState<AdmissionApplication[]>(INITIAL_APPLICATIONS);
+  const [applications, setApplications] = useState<AdmissionApplication[]>([]);
   const [periods, setPeriods] = useState<PeriodDef[]>(INITIAL_PERIODS);
-  const [timetableSlots, setTimetableSlots] = useState<TimetableSlot[]>(INITIAL_TIMETABLE_SLOTS);
-  const [attendanceRecords, setAttendanceRecords] = useState<AttendanceRecord[]>(INITIAL_ATTENDANCE);
-  const [attendanceCorrections, setAttendanceCorrections] = useState<AttendanceCorrection[]>(
-    INITIAL_ATTENDANCE_CORRECTIONS
-  );
-  const [gradebookSheets, setGradebookSheets] = useState<GradebookSheet[]>(INITIAL_GRADEBOOK_SHEETS);
-  const [feeLedger, setFeeLedger] = useState<FeeLedgerItem[]>(INITIAL_FEE_LEDGER);
-  const [receipts, setReceipts] = useState<FeeReceipt[]>(INITIAL_RECEIPTS);
-  const [salaries, setSalaries] = useState<SalaryItem[]>(INITIAL_SALARIES);
-  const [expenses, setExpenses] = useState<ExpenseItem[]>(INITIAL_EXPENSES);
-  const [transactions, setTransactions] = useState<CashTransaction[]>(INITIAL_TRANSACTIONS);
+  const [timetableSlots, setTimetableSlots] = useState<TimetableSlot[]>([]);
+  const [attendanceRecords, setAttendanceRecords] = useState<AttendanceRecord[]>([]);
+  const [attendanceCorrections, setAttendanceCorrections] = useState<AttendanceCorrection[]>([]);
+  const [rawGradebookSheets, setRawGradebookSheets] = useState<GradebookSheet[]>([]);
+  const [feeLedger, setFeeLedger] = useState<FeeLedgerItem[]>([]);
+  const [rawReceipts, setRawReceipts] = useState<FeeReceipt[]>([]);
+  const [salaries, setSalaries] = useState<SalaryItem[]>([]);
+  const [expenses, setExpenses] = useState<ExpenseItem[]>([]);
+  const [transactions, setTransactions] = useState<CashTransaction[]>([]);
   const [cashierClosedToday, setCashierClosedToday] = useState<boolean>(false);
-  const [staff, setStaff] = useState<StaffMember[]>(INITIAL_STAFF);
-  const [leaveRequests, setLeaveRequests] = useState<LeaveRequest[]>(INITIAL_LEAVE_REQUESTS);
-  const [portalAccounts, setPortalAccounts] = useState<PortalAccount[]>(INITIAL_PORTAL_ACCOUNTS);
+  const [rawStaff, setRawStaff] = useState<StaffMember[]>([]);
+  const [leaveRequests, setLeaveRequests] = useState<LeaveRequest[]>([]);
+  const [portalAccounts, setPortalAccounts] = useState<PortalAccount[]>([]);
   const [settings, setSettings] = useState<SchoolSettings>(INITIAL_SETTINGS);
-  const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>(INITIAL_AUDIT_LOGS);
+  const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([]);
+
+  // Active (non-deleted) and Recycle Bin (soft-deleted) derived lists
+  const classes = useMemo(() => rawClasses.filter((c) => !c.deleted), [rawClasses]);
+  const deletedClasses = useMemo(() => rawClasses.filter((c) => c.deleted), [rawClasses]);
+  const students = useMemo(() => rawStudents.filter((s) => !s.deleted), [rawStudents]);
+  const deletedStudents = useMemo(() => rawStudents.filter((s) => s.deleted), [rawStudents]);
+  const gradebookSheets = useMemo(() => rawGradebookSheets.filter((g) => !g.deleted), [rawGradebookSheets]);
+  const deletedGradeSheets = useMemo(() => rawGradebookSheets.filter((g) => g.deleted), [rawGradebookSheets]);
+  const receipts = useMemo(() => rawReceipts.filter((r) => !r.deleted), [rawReceipts]);
+  const deletedPayments = useMemo(() => rawReceipts.filter((r) => r.deleted), [rawReceipts]);
+  const staff = useMemo(() => rawStaff.filter((t) => !t.deleted), [rawStaff]);
+  const deletedStaff = useMemo(() => rawStaff.filter((t) => t.deleted), [rawStaff]);
+
+  const setStudents = setRawStudents;
+  const setGradebookSheets = setRawGradebookSheets;
+  const setReceipts = setRawReceipts;
+  const setStaff = setRawStaff;
+  const setClasses = setRawClasses;
 
   const role: ErpRole = userProfile?.role || 'student';
 
@@ -406,650 +525,488 @@ export function ErpProvider({ children }: { children: React.ReactNode }) {
     [firebaseUser, userProfile]
   );
 
-  const openingCashBalance = 420000;
+  const openingCashBalance = 0;
   const availableCashBalance = useMemo(() => {
     const paidIn = transactions.filter((t) => t.type === 'Inflow').reduce((sum, t) => sum + t.amount, 0);
     const paidOut = transactions.filter((t) => t.type === 'Outflow').reduce((sum, t) => sum + t.amount, 0);
     return openingCashBalance + paidIn - paidOut;
   }, [transactions]);
 
-  // ------------------------------------------------------------------
-  // Role-Scoped Firestore Data Loader (ONLY loads collections allowed by rules)
-  // ------------------------------------------------------------------
-  const loadRoleScopedData = useCallback(async (user: User, profile: UserProfile) => {
-    try {
-      setIsSyncing(true);
-      const r = profile.role;
-
-      if (r === 'admin') {
-        // Admin loads everything needed for full ERP management
-        const [
-          stuSnap,
-          attSnap,
-          gbSnap,
-          ttSnap,
-          annSnap,
-          accSnap,
-          feeSnap,
-          paySnap,
-          expSnap,
-          salSnap,
-          txSnap,
-        ] = await Promise.all([
-          getDocs(query(collection(db, 'students'), limit(200))).catch(() => null),
-          getDocs(query(collection(db, 'attendance'), limit(200))).catch(() => null),
-          getDocs(query(collection(db, 'gradeSheets'), limit(50))).catch(() => null),
-          getDocs(query(collection(db, 'timetable'), limit(200))).catch(() => null),
-          getDocs(query(collection(db, 'announcements'), limit(50))).catch(() => null),
-          getDocs(query(collection(db, 'portalAccounts'), limit(200))).catch(() => null),
-          getDocs(query(collection(db, 'feeRecords'), limit(200))).catch(() => null),
-          getDocs(query(collection(db, 'payments'), limit(100))).catch(() => null),
-          getDocs(query(collection(db, 'expenses'), limit(100))).catch(() => null),
-          getDocs(query(collection(db, 'salaries'), limit(100))).catch(() => null),
-          getDocs(query(collection(db, 'transactions'), limit(100))).catch(() => null),
-        ]);
-
-        if (stuSnap && !stuSnap.empty) {
-          setStudents(
-            stuSnap.docs.map((d) => {
-              const raw = d.data();
-              return {
-                id: d.id,
-                studentCode: String(raw.studentCode || 'FTG-2026-0000'),
-                fullName: String(raw.fullName || 'Student'),
-                classId: String(raw.classId || toClassId(String(raw.grade || 'Grade 10-A'))),
-                grade: String(raw.grade || 'Grade 10-A'),
-                sheetId: String(raw.sheetId || `sheet-${toClassId(String(raw.grade || '10a'))}`),
-                shift: raw.shift === 'Afternoon' ? 'Afternoon' : 'Morning',
-                status: (raw.status as StudentRecord['status']) || 'Active',
-                gender: raw.gender === 'Male' ? 'Male' : 'Female',
-                dob: String(raw.dob || ''),
-                guardianName: String(raw.guardianName || ''),
-                guardianPhone: String(raw.guardianPhone || ''),
-                guardianRelation: String(raw.guardianRelation || 'Guardian'),
-                address: String(raw.address || ''),
-                feeBalance: 0,
-                attendancePct: Number(raw.attendancePct ?? 95),
-                averageScore: Number(raw.averageScore ?? 85),
-                customFields: (raw.customFields as Record<string, string>) || {},
-                documents: [],
-                history: [],
-              };
-            })
-          );
-        }
-        if (attSnap && !attSnap.empty) {
-          setAttendanceRecords(
-            attSnap.docs.map((d) => {
-              const raw = d.data();
-              return {
-                studentId: String(raw.studentId || d.id),
-                studentCode: String(raw.studentCode || ''),
-                fullName: String(raw.fullName || ''),
-                classId: String(raw.classId || ''),
-                grade: String(raw.grade || ''),
-                marks: (raw.marks as AttendanceRecord['marks']) || {},
-                meta: (raw.meta as AttendanceRecord['meta']) || {},
-              };
-            })
-          );
-        }
-        if (gbSnap && !gbSnap.empty) {
-          setGradebookSheets(
-            gbSnap.docs.map((d) => {
-              const raw = d.data();
-              return {
-                id: d.id,
-                name: String(raw.name || 'Grade Sheet'),
-                classId: String(raw.classId || ''),
-                className: String(raw.className || 'Grade 10-A'),
-                term: String(raw.term || 'Term 2 · 2026/27'),
-                stage: (raw.stage as GradebookSheet['stage']) || 'Draft',
-                subjects: (raw.subjects as GradebookSheet['subjects']) || [],
-                rows: (raw.rows as GradebookSheet['rows']) || [],
-              };
-            })
-          );
-        }
-        if (ttSnap && !ttSnap.empty) {
-          setTimetableSlots(
-            ttSnap.docs.map((d) => {
-              const raw = d.data();
-              return {
-                id: d.id,
-                day: String(raw.day || 'Mon'),
-                periodId: String(raw.periodId || 'P1'),
-                classId: String(raw.classId || ''),
-                className: String(raw.className || 'Grade 10-A'),
-                subject: String(raw.subject || 'Subject'),
-                teacherId: String(raw.teacherId || ''),
-                teacherUid: raw.teacherUid ? String(raw.teacherUid) : undefined,
-                teacherName: String(raw.teacherName || ''),
-                room: String(raw.room || ''),
-              };
-            })
-          );
-        }
-        if (annSnap && !annSnap.empty) {
-          setAnnouncements(
-            annSnap.docs.map((d) => {
-              const raw = d.data();
-              return {
-                id: d.id,
-                title: String(raw.title || ''),
-                message: String(raw.message || ''),
-                audience: (raw.audience as AnnouncementItem['audience']) || 'all',
-                classId: raw.classId ? String(raw.classId) : undefined,
-                createdBy: String(raw.createdBy || 'School Admin'),
-                createdAt: 'Synced',
-              };
-            })
-          );
-        }
-        if (accSnap && !accSnap.empty) {
-          setPortalAccounts(
-            accSnap.docs.map((d) => {
-              const raw = d.data();
-              return {
-                id: d.id,
-                uid: String(raw.uid || d.id),
-                personId: String(raw.personId || d.id),
-                fullName: String(raw.fullName || ''),
-                roleType: (raw.roleType as PortalAccount['roleType']) || 'student',
-                subLabel: String(raw.subLabel || ''),
-                classId: raw.classId ? String(raw.classId) : undefined,
-                studentId: raw.studentId ? String(raw.studentId) : undefined,
-                username: String(raw.username || ''),
-                password: String(raw.password || ''),
-                status: raw.status === 'Disabled' ? 'Disabled' : 'Active',
-                lastLogin: String(raw.lastLogin || 'Never'),
-                note: raw.note ? String(raw.note) : undefined,
-              };
-            })
-          );
-        }
-        if (feeSnap && !feeSnap.empty) {
-          setFeeLedger(
-            feeSnap.docs.map((d) => {
-              const raw = d.data();
-              return {
-                id: d.id,
-                studentId: String(raw.studentId || ''),
-                studentCode: String(raw.studentCode || ''),
-                studentName: String(raw.studentName || ''),
-                classId: String(raw.classId || ''),
-                grade: String(raw.grade || ''),
-                planLabel: String(raw.planLabel || ''),
-                totalFee: Number(raw.totalFee ?? 0),
-                discount: Number(raw.discount ?? 0),
-                fine: Number(raw.fine ?? 0),
-                paidAmount: Number(raw.paidAmount ?? 0),
-                dueAmount: Number(raw.dueAmount ?? 0),
-                lastMethod: String(raw.lastMethod || '—'),
-                status: (raw.status as FeeLedgerItem['status']) || 'Unpaid',
-              };
-            })
-          );
-        }
-        if (paySnap && !paySnap.empty) {
-          setReceipts(
-            paySnap.docs.map((d) => {
-              const raw = d.data();
-              return {
-                id: d.id,
-                receiptNo: String(raw.receiptNo || ''),
-                studentId: String(raw.studentId || ''),
-                studentName: String(raw.studentName || ''),
-                studentCode: String(raw.studentCode || ''),
-                classId: raw.classId ? String(raw.classId) : undefined,
-                grade: String(raw.grade || ''),
-                amount: Number(raw.amount ?? 0),
-                method: String(raw.method || ''),
-                reference: String(raw.reference || ''),
-                dateLabel: String(raw.dateLabel || ''),
-                lineItem: String(raw.lineItem || ''),
-                discount: Number(raw.discount ?? 0),
-                verified: Boolean(raw.verified),
-              };
-            })
-          );
-        }
-        if (expSnap && !expSnap.empty) {
-          setExpenses(
-            expSnap.docs.map((d) => {
-              const raw = d.data();
-              return {
-                id: d.id,
-                title: String(raw.title || ''),
-                category: (raw.category as ExpenseItem['category']) || 'Utilities',
-                vendor: String(raw.vendor || ''),
-                amount: Number(raw.amount ?? 0),
-                date: String(raw.date || ''),
-                method: String(raw.method || ''),
-                status: raw.status === 'Approved' ? 'Approved' : 'Pending',
-                requestedBy: String(raw.requestedBy || ''),
-              };
-            })
-          );
-        }
-        if (salSnap && !salSnap.empty) {
-          setSalaries(
-            salSnap.docs.map((d) => {
-              const raw = d.data();
-              return {
-                id: d.id,
-                staffId: String(raw.staffId || ''),
-                staffName: String(raw.staffName || ''),
-                role: String(raw.role || ''),
-                department: String(raw.department || ''),
-                netSalary: Number(raw.netSalary ?? 0),
-                method: String(raw.method || ''),
-                status: raw.status === 'Paid' ? 'Paid' : 'Pending',
-                paidDate: raw.paidDate ? String(raw.paidDate) : undefined,
-              };
-            })
-          );
-        }
-        if (txSnap && !txSnap.empty) {
-          setTransactions(
-            txSnap.docs.map((d) => {
-              const raw = d.data();
-              return {
-                id: d.id,
-                date: String(raw.date || ''),
-                description: String(raw.description || ''),
-                category: String(raw.category || ''),
-                type: raw.type === 'Outflow' ? 'Outflow' : 'Inflow',
-                amount: Number(raw.amount ?? 0),
-                method: String(raw.method || ''),
-                reference: String(raw.reference || ''),
-              };
-            })
-          );
-        }
-      } else if (r === 'teacher' && profile.classId) {
-        // Teacher: strictly scoped to assigned classId + own timetable slots + teacher announcements
-        // Clear any non-authorized finance/accounts/other-class state
-        setFeeLedger([]);
-        setReceipts([]);
-        setExpenses([]);
-        setSalaries([]);
-        setTransactions([]);
-        setPortalAccounts([]);
-        setApplications([]);
-        setStaff([]);
-        setLeaveRequests([]);
-
-        const cId = profile.classId;
-        const [stuSnap, attSnap, gbSnap, ttClassSnap, ttMineSnap, annAllSnap, annTeacherSnap] = await Promise.all([
-          getDocs(query(collection(db, 'students'), where('classId', '==', cId), limit(150))).catch(() => null),
-          getDocs(query(collection(db, 'attendance'), where('classId', '==', cId), limit(150))).catch(() => null),
-          getDocs(query(collection(db, 'gradeSheets'), where('classId', '==', cId), limit(50))).catch(() => null),
-          getDocs(query(collection(db, 'timetable'), where('classId', '==', cId), limit(100))).catch(() => null),
-          getDocs(query(collection(db, 'timetable'), where('teacherUid', '==', user.uid), limit(100))).catch(() => null),
-          getDocs(query(collection(db, 'announcements'), where('audience', '==', 'all'), limit(30))).catch(() => null),
-          getDocs(query(collection(db, 'announcements'), where('audience', '==', 'teachers'), limit(30))).catch(() => null),
-        ]);
-
-        setStudents(
-          stuSnap
-            ? stuSnap.docs.map((d) => {
-                const raw = d.data();
-                return {
-                  id: d.id,
-                  studentCode: String(raw.studentCode || 'FTG-2026-0000'),
-                  fullName: String(raw.fullName || 'Student'),
-                  classId: String(raw.classId || cId),
-                  grade: String(raw.grade || ''),
-                  sheetId: String(raw.sheetId || `sheet-${cId}`),
-                  shift: raw.shift === 'Afternoon' ? 'Afternoon' : 'Morning',
-                  status: (raw.status as StudentRecord['status']) || 'Active',
-                  gender: raw.gender === 'Male' ? 'Male' : 'Female',
-                  dob: String(raw.dob || ''),
-                  guardianName: String(raw.guardianName || ''),
-                  guardianPhone: String(raw.guardianPhone || ''),
-                  guardianRelation: String(raw.guardianRelation || 'Guardian'),
-                  address: String(raw.address || ''),
-                  feeBalance: 0,
-                  attendancePct: Number(raw.attendancePct ?? 95),
-                  averageScore: Number(raw.averageScore ?? 85),
-                  customFields: (raw.customFields as Record<string, string>) || {},
-                  documents: [],
-                  history: [],
-                };
-              })
-            : []
-        );
-
-        setAttendanceRecords(
-          attSnap
-            ? attSnap.docs.map((d) => {
-                const raw = d.data();
-                return {
-                  studentId: String(raw.studentId || d.id),
-                  studentCode: String(raw.studentCode || ''),
-                  fullName: String(raw.fullName || ''),
-                  classId: String(raw.classId || cId),
-                  grade: String(raw.grade || ''),
-                  marks: (raw.marks as AttendanceRecord['marks']) || {},
-                  meta: (raw.meta as AttendanceRecord['meta']) || {},
-                };
-              })
-            : []
-        );
-
-        setGradebookSheets(
-          gbSnap
-            ? gbSnap.docs.map((d) => {
-                const raw = d.data();
-                return {
-                  id: d.id,
-                  name: String(raw.name || 'Grade Sheet'),
-                  classId: String(raw.classId || cId),
-                  className: String(raw.className || ''),
-                  term: String(raw.term || 'Term 2 · 2026/27'),
-                  stage: (raw.stage as GradebookSheet['stage']) || 'Draft',
-                  subjects: (raw.subjects as GradebookSheet['subjects']) || [],
-                  rows: (raw.rows as GradebookSheet['rows']) || [],
-                };
-              })
-            : []
-        );
-
-        const ttMap = new Map<string, TimetableSlot>();
-        for (const snap of [ttClassSnap, ttMineSnap]) {
-          snap?.docs.forEach((d) => {
-            const raw = d.data();
-            ttMap.set(d.id, {
-              id: d.id,
-              day: String(raw.day || 'Mon'),
-              periodId: String(raw.periodId || 'P1'),
-              classId: String(raw.classId || cId),
-              className: String(raw.className || ''),
-              subject: String(raw.subject || ''),
-              teacherId: String(raw.teacherId || ''),
-              teacherUid: raw.teacherUid ? String(raw.teacherUid) : undefined,
-              teacherName: String(raw.teacherName || ''),
-              room: String(raw.room || ''),
-            });
-          });
-        }
-        setTimetableSlots(Array.from(ttMap.values()));
-
-        const annMap = new Map<string, AnnouncementItem>();
-        for (const snap of [annAllSnap, annTeacherSnap]) {
-          snap?.docs.forEach((d) => {
-            const raw = d.data();
-            annMap.set(d.id, {
-              id: d.id,
-              title: String(raw.title || ''),
-              message: String(raw.message || ''),
-              audience: (raw.audience as AnnouncementItem['audience']) || 'teachers',
-              classId: raw.classId ? String(raw.classId) : undefined,
-              createdBy: String(raw.createdBy || 'School Admin'),
-              createdAt: 'Official',
-            });
-          });
-        }
-        setAnnouncements(Array.from(annMap.values()));
-      } else if (r === 'finance') {
-        // Finance: strictly finance collections ONLY. Clear students, attendance, grades, staff, accounts!
-        setStudents([]);
-        setAttendanceRecords([]);
-        setGradebookSheets([]);
-        setTimetableSlots([]);
-        setPublishedMarks([]);
-        setPortalAccounts([]);
-        setApplications([]);
-        setStaff([]);
-        setLeaveRequests([]);
-
-        const [feeSnap, paySnap, expSnap, salSnap, txSnap] = await Promise.all([
-          getDocs(query(collection(db, 'feeRecords'), limit(200))).catch(() => null),
-          getDocs(query(collection(db, 'payments'), limit(150))).catch(() => null),
-          getDocs(query(collection(db, 'expenses'), limit(150))).catch(() => null),
-          getDocs(query(collection(db, 'salaries'), limit(150))).catch(() => null),
-          getDocs(query(collection(db, 'transactions'), limit(150))).catch(() => null),
-        ]);
-
-        if (feeSnap) {
-          setFeeLedger(
-            feeSnap.docs.map((d) => {
-              const raw = d.data();
-              return {
-                id: d.id,
-                studentId: String(raw.studentId || ''),
-                studentCode: String(raw.studentCode || ''),
-                studentName: String(raw.studentName || ''),
-                classId: String(raw.classId || ''),
-                grade: String(raw.grade || ''),
-                planLabel: String(raw.planLabel || ''),
-                totalFee: Number(raw.totalFee ?? 0),
-                discount: Number(raw.discount ?? 0),
-                fine: Number(raw.fine ?? 0),
-                paidAmount: Number(raw.paidAmount ?? 0),
-                dueAmount: Number(raw.dueAmount ?? 0),
-                lastMethod: String(raw.lastMethod || '—'),
-                status: (raw.status as FeeLedgerItem['status']) || 'Unpaid',
-              };
-            })
-          );
-        }
-        if (paySnap) {
-          setReceipts(
-            paySnap.docs.map((d) => {
-              const raw = d.data();
-              return {
-                id: d.id,
-                receiptNo: String(raw.receiptNo || ''),
-                studentId: String(raw.studentId || ''),
-                studentName: String(raw.studentName || ''),
-                studentCode: String(raw.studentCode || ''),
-                classId: raw.classId ? String(raw.classId) : undefined,
-                grade: String(raw.grade || ''),
-                amount: Number(raw.amount ?? 0),
-                method: String(raw.method || ''),
-                reference: String(raw.reference || ''),
-                dateLabel: String(raw.dateLabel || ''),
-                lineItem: String(raw.lineItem || ''),
-                discount: Number(raw.discount ?? 0),
-                verified: Boolean(raw.verified),
-              };
-            })
-          );
-        }
-        if (expSnap) {
-          setExpenses(
-            expSnap.docs.map((d) => {
-              const raw = d.data();
-              return {
-                id: d.id,
-                title: String(raw.title || ''),
-                category: (raw.category as ExpenseItem['category']) || 'Utilities',
-                vendor: String(raw.vendor || ''),
-                amount: Number(raw.amount ?? 0),
-                date: String(raw.date || ''),
-                method: String(raw.method || ''),
-                status: raw.status === 'Approved' ? 'Approved' : 'Pending',
-                requestedBy: String(raw.requestedBy || ''),
-              };
-            })
-          );
-        }
-        if (salSnap) {
-          setSalaries(
-            salSnap.docs.map((d) => {
-              const raw = d.data();
-              return {
-                id: d.id,
-                staffId: String(raw.staffId || ''),
-                staffName: String(raw.staffName || ''),
-                role: String(raw.role || ''),
-                department: String(raw.department || ''),
-                netSalary: Number(raw.netSalary ?? 0),
-                method: String(raw.method || ''),
-                status: raw.status === 'Paid' ? 'Paid' : 'Pending',
-                paidDate: raw.paidDate ? String(raw.paidDate) : undefined,
-              };
-            })
-          );
-        }
-        if (txSnap) {
-          setTransactions(
-            txSnap.docs.map((d) => {
-              const raw = d.data();
-              return {
-                id: d.id,
-                date: String(raw.date || ''),
-                description: String(raw.description || ''),
-                category: String(raw.category || ''),
-                type: raw.type === 'Outflow' ? 'Outflow' : 'Inflow',
-                amount: Number(raw.amount ?? 0),
-                method: String(raw.method || ''),
-                reference: String(raw.reference || ''),
-              };
-            })
-          );
-        }
-      } else if (r === 'student' && profile.studentId) {
-        // Student/Parent: strictly own studentId, own class timetable, own published marks, own announcements
-        setFeeLedger([]);
-        setReceipts([]);
-        setExpenses([]);
-        setSalaries([]);
-        setTransactions([]);
-        setGradebookSheets([]);
-        setPortalAccounts([]);
-        setApplications([]);
-        setStaff([]);
-        setLeaveRequests([]);
-
-        const sId = profile.studentId;
-        const cId = profile.classId || 'grade-10-a';
-
-        const [stuDoc, attSnap, marksSnap, ttSnap, annAllSnap, annStuSnap] = await Promise.all([
-          getDoc(doc(db, 'students', cleanId(sId))).catch(() => null),
-          getDocs(query(collection(db, 'attendance'), where('studentId', '==', sId), limit(20))).catch(() => null),
-          getDocs(query(collection(db, 'publishedMarks'), where('studentId', '==', sId), limit(30))).catch(() => null),
-          getDocs(query(collection(db, 'timetable'), where('classId', '==', cId), limit(80))).catch(() => null),
-          getDocs(query(collection(db, 'announcements'), where('audience', '==', 'all'), limit(20))).catch(() => null),
-          getDocs(query(collection(db, 'announcements'), where('audience', '==', 'students'), limit(20))).catch(() => null),
-        ]);
-
-        if (stuDoc && stuDoc.exists()) {
-          const raw = stuDoc.data();
-          setStudents([
-            {
-              id: stuDoc.id,
-              studentCode: String(raw.studentCode || 'FTG-2026-0000'),
-              fullName: String(raw.fullName || profile.displayName),
-              classId: String(raw.classId || cId),
-              grade: String(raw.grade || ''),
-              sheetId: String(raw.sheetId || `sheet-${cId}`),
-              shift: raw.shift === 'Afternoon' ? 'Afternoon' : 'Morning',
-              status: (raw.status as StudentRecord['status']) || 'Active',
-              gender: raw.gender === 'Male' ? 'Male' : 'Female',
-              dob: String(raw.dob || ''),
-              guardianName: String(raw.guardianName || ''),
-              guardianPhone: String(raw.guardianPhone || ''),
-              guardianRelation: String(raw.guardianRelation || 'Guardian'),
-              address: String(raw.address || ''),
-              feeBalance: 0,
-              attendancePct: Number(raw.attendancePct ?? 95),
-              averageScore: Number(raw.averageScore ?? 0),
-              customFields: {},
-              documents: [],
-              history: [],
-            },
-          ]);
-          setSelectedStudentId(stuDoc.id);
-        } else {
-          setStudents([]);
-        }
-
-        setAttendanceRecords(
-          attSnap
-            ? attSnap.docs.map((d) => {
-                const raw = d.data();
-                return {
-                  studentId: String(raw.studentId || sId),
-                  studentCode: String(raw.studentCode || ''),
-                  fullName: String(raw.fullName || profile.displayName),
-                  classId: String(raw.classId || cId),
-                  grade: String(raw.grade || ''),
-                  marks: (raw.marks as AttendanceRecord['marks']) || {},
-                  meta: (raw.meta as AttendanceRecord['meta']) || {},
-                };
-              })
-            : []
-        );
-
-        setPublishedMarks(
-          marksSnap
-            ? marksSnap.docs.map((d) => {
-                const raw = d.data();
-                return {
-                  id: d.id,
-                  studentId: String(raw.studentId || sId),
-                  classId: String(raw.classId || cId),
-                  sheetId: String(raw.sheetId || ''),
-                  sheetName: String(raw.sheetName || ''),
-                  term: String(raw.term || ''),
-                  entries: (raw.entries as PublishedMarkRecord['entries']) || [],
-                  average: raw.average !== undefined ? Number(raw.average) : undefined,
-                };
-              })
-            : []
-        );
-
-        setTimetableSlots(
-          ttSnap
-            ? ttSnap.docs.map((d) => {
-                const raw = d.data();
-                return {
-                  id: d.id,
-                  day: String(raw.day || 'Mon'),
-                  periodId: String(raw.periodId || 'P1'),
-                  classId: String(raw.classId || cId),
-                  className: String(raw.className || ''),
-                  subject: String(raw.subject || ''),
-                  teacherId: String(raw.teacherId || ''),
-                  teacherUid: raw.teacherUid ? String(raw.teacherUid) : undefined,
-                  teacherName: String(raw.teacherName || ''),
-                  room: String(raw.room || ''),
-                };
-              })
-            : []
-        );
-
-        const annMap = new Map<string, AnnouncementItem>();
-        for (const snap of [annAllSnap, annStuSnap]) {
-          snap?.docs.forEach((d) => {
-            const raw = d.data();
-            const targetClass = raw.classId ? String(raw.classId) : '';
-            if (!targetClass || targetClass === cId) {
-              annMap.set(d.id, {
-                id: d.id,
-                title: String(raw.title || ''),
-                message: String(raw.message || ''),
-                audience: (raw.audience as AnnouncementItem['audience']) || 'students',
-                classId: targetClass || undefined,
-                createdBy: String(raw.createdBy || 'School Admin'),
-                createdAt: 'Official',
-              });
-            }
-          });
-        }
-        setAnnouncements(Array.from(annMap.values()));
+  const clearListeners = useCallback(() => {
+    unsubsRef.current.forEach((fn) => {
+      try {
+        fn();
+      } catch {
+        // Ignore cleanup errors
       }
+    });
+    unsubsRef.current = [];
+  }, []);
 
+  useEffect(() => clearListeners, [clearListeners]);
+
+  const trackSave = useCallback(async <T,>(fn: () => Promise<T>): Promise<T> => {
+    if (saveResetTimerRef.current) {
+      window.clearTimeout(saveResetTimerRef.current);
+      saveResetTimerRef.current = null;
+    }
+    setSaveStatus('saving');
+    setSaveError(null);
+    try {
+      const res = await fn();
+      setSaveStatus('saved');
       setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
-    } catch (error) {
-      console.error('Role data load error:', error);
-    } finally {
-      setIsSyncing(false);
+      saveResetTimerRef.current = window.setTimeout(() => {
+        setSaveStatus('idle');
+      }, 3000);
+      return res;
+    } catch (err) {
+      const msg = isOfflineError(err)
+        ? 'No internet connection. Your change is saved offline and will sync when back online.'
+        : err instanceof Error
+        ? err.message
+        : 'Save failed.';
+      setSaveStatus('error');
+      setSaveError(msg);
+      throw err;
     }
   }, []);
+
+  const clearAllData = useCallback(() => {
+    setRawClasses([]);
+    setRawStudents([]);
+    setAttendanceRecords([]);
+    setRawGradebookSheets([]);
+    setPublishedMarks([]);
+    setTimetableSlots([]);
+    setAnnouncements([]);
+    setPortalAccounts([]);
+    setFeeLedger([]);
+    setRawReceipts([]);
+    setExpenses([]);
+    setSalaries([]);
+    setTransactions([]);
+    setApplications([]);
+    setRawStaff([]);
+    setLeaveRequests([]);
+    setAuditLogs([]);
+    setNotifications([]);
+    setCashierClosedToday(false);
+    setSelectedStudentId('');
+    setParentChildId('');
+    setSelectedReceiptId('');
+  }, []);
+
+  // ------------------------------------------------------------------
+  // ------------------------------------------------------------------
+  // Real-Time Role-Scoped Firestore Listeners (update every device live!)
+  // ------------------------------------------------------------------
+  const loadRoleScopedData = useCallback(
+    async (user: User, profile: UserProfile) => {
+      clearListeners();
+      setIsSyncing(true);
+      const r = profile.role;
+      const unsubs: Array<() => void> = [];
+      const markSynced = () => {
+        setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+      };
+      const onListenError = (label: string) => (err: unknown) => {
+        console.warn(`Live listener error (${label}):`, err);
+      };
+
+      if (r === 'admin') {
+        unsubs.push(
+          onSnapshot(
+            query(collection(db, 'classes'), limit(200)),
+            (snap) => {
+              setRawClasses(snap.docs.map((d) => mapClassDoc(d.id, d.data())));
+              markSynced();
+            },
+            onListenError('classes')
+          ),
+          onSnapshot(
+            query(collection(db, 'students'), limit(400)),
+            (snap) => {
+              setRawStudents(snap.docs.map((d) => mapStudentDoc(d.id, d.data())));
+              markSynced();
+            },
+            onListenError('students')
+          ),
+          onSnapshot(
+            query(collection(db, 'attendance'), limit(400)),
+            (snap) => {
+              setAttendanceRecords(snap.docs.map((d) => mapAttendanceDoc(d.id, d.data())));
+              markSynced();
+            },
+            onListenError('attendance')
+          ),
+          onSnapshot(
+            query(collection(db, 'gradeSheets'), limit(150)),
+            (snap) => {
+              setRawGradebookSheets(snap.docs.map((d) => mapGradeSheetDoc(d.id, d.data())));
+              markSynced();
+            },
+            onListenError('gradeSheets')
+          ),
+          onSnapshot(
+            query(collection(db, 'timetable'), limit(300)),
+            (snap) => {
+              setTimetableSlots(snap.docs.map((d) => mapTimetableDoc(d.id, d.data())));
+              markSynced();
+            },
+            onListenError('timetable')
+          ),
+          onSnapshot(
+            query(collection(db, 'announcements'), limit(80)),
+            (snap) => {
+              setAnnouncements(snap.docs.map((d) => mapAnnouncementDoc(d.id, d.data())));
+              markSynced();
+            },
+            onListenError('announcements')
+          ),
+          onSnapshot(
+            query(collection(db, 'portalAccounts'), limit(300)),
+            (snap) => {
+              setPortalAccounts(snap.docs.map((d) => mapPortalAccountDoc(d.id, d.data())));
+              markSynced();
+            },
+            onListenError('portalAccounts')
+          ),
+          onSnapshot(
+            query(collection(db, 'feeRecords'), limit(400)),
+            (snap) => {
+              setFeeLedger(snap.docs.map((d) => mapFeeDoc(d.id, d.data())));
+              markSynced();
+            },
+            onListenError('feeRecords')
+          ),
+          onSnapshot(
+            query(collection(db, 'payments'), limit(250)),
+            (snap) => {
+              setRawReceipts(snap.docs.map((d) => mapPaymentDoc(d.id, d.data())));
+              markSynced();
+            },
+            onListenError('payments')
+          ),
+          onSnapshot(
+            query(collection(db, 'expenses'), limit(200)),
+            (snap) => {
+              setExpenses(snap.docs.map((d) => mapExpenseDoc(d.id, d.data())));
+              markSynced();
+            },
+            onListenError('expenses')
+          ),
+          onSnapshot(
+            query(collection(db, 'salaries'), limit(200)),
+            (snap) => {
+              setSalaries(snap.docs.map((d) => mapSalaryDoc(d.id, d.data())));
+              markSynced();
+            },
+            onListenError('salaries')
+          ),
+          onSnapshot(
+            query(collection(db, 'transactions'), limit(250)),
+            (snap) => {
+              setTransactions(snap.docs.map((d) => mapTransactionDoc(d.id, d.data())));
+              markSynced();
+            },
+            onListenError('transactions')
+          ),
+          onSnapshot(
+            query(collection(db, 'applications'), limit(200)),
+            (snap) => {
+              setApplications(snap.docs.map((d) => mapApplicationDoc(d.id, d.data())));
+              markSynced();
+            },
+            onListenError('applications')
+          ),
+          onSnapshot(
+            query(collection(db, 'staff'), limit(200)),
+            (snap) => {
+              setRawStaff(snap.docs.map((d) => mapStaffDoc(d.id, d.data())));
+              markSynced();
+            },
+            onListenError('staff')
+          ),
+          onSnapshot(
+            query(collection(db, 'leaveRequests'), limit(150)),
+            (snap) => {
+              setLeaveRequests(snap.docs.map((d) => mapLeaveDoc(d.id, d.data())));
+              markSynced();
+            },
+            onListenError('leaveRequests')
+          ),
+          onSnapshot(
+            query(collection(db, 'auditLogs'), limit(150)),
+            (snap) => {
+              const items = snap.docs
+                .map((d) => ({
+                  item: mapAuditLogDoc(d.id, d.data()),
+                  ms:
+                    d.data().createdAt && typeof d.data().createdAt === 'object' && 'toMillis' in d.data().createdAt
+                      ? (d.data().createdAt as { toMillis: () => number }).toMillis()
+                      : 0,
+                }))
+                .sort((a, b) => b.ms - a.ms)
+                .map((x) => x.item);
+              setAuditLogs(items);
+              markSynced();
+            },
+            onListenError('auditLogs')
+          ),
+          onSnapshot(
+            doc(db, 'settings', 'school'),
+            (snap) => {
+              if (snap.exists()) {
+                setSettings(mapSettingsDoc(snap.data(), INITIAL_SETTINGS));
+              }
+            },
+            onListenError('settings')
+          ),
+          onSnapshot(
+            query(collection(db, 'cashierClosings'), limit(50)),
+            (snap) => {
+              const today = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+              setCashierClosedToday(snap.docs.some((d) => String(d.data().date || '') === today));
+            },
+            onListenError('cashierClosings')
+          )
+        );
+      } else if (r === 'teacher' && profile.classId) {
+        clearAllData();
+        const cId = profile.classId;
+        const ttClassMap = new Map<string, TimetableSlot>();
+        const ttMineMap = new Map<string, TimetableSlot>();
+        const syncTt = () => {
+          const merged = new Map<string, TimetableSlot>();
+          ttClassMap.forEach((v, k) => merged.set(k, v));
+          ttMineMap.forEach((v, k) => merged.set(k, v));
+          setTimetableSlots(Array.from(merged.values()));
+          markSynced();
+        };
+        const annAllMap = new Map<string, AnnouncementItem>();
+        const annTeacherMap = new Map<string, AnnouncementItem>();
+        const syncAnn = () => {
+          const merged = new Map<string, AnnouncementItem>();
+          annAllMap.forEach((v, k) => merged.set(k, v));
+          annTeacherMap.forEach((v, k) => merged.set(k, v));
+          setAnnouncements(Array.from(merged.values()));
+        };
+
+        unsubs.push(
+          onSnapshot(
+            doc(db, 'classes', cId),
+            (snap) => {
+              setRawClasses(snap.exists() ? [mapClassDoc(snap.id, snap.data())] : []);
+              markSynced();
+            },
+            onListenError('teacher-class')
+          ),
+          onSnapshot(
+            query(collection(db, 'students'), where('classId', '==', cId), limit(150)),
+            (snap) => {
+              setRawStudents(snap.docs.map((d) => mapStudentDoc(d.id, d.data(), cId)));
+              markSynced();
+            },
+            onListenError('teacher-students')
+          ),
+          onSnapshot(
+            query(collection(db, 'attendance'), where('classId', '==', cId), limit(150)),
+            (snap) => {
+              setAttendanceRecords(snap.docs.map((d) => mapAttendanceDoc(d.id, d.data(), cId)));
+              markSynced();
+            },
+            onListenError('teacher-attendance')
+          ),
+          onSnapshot(
+            query(collection(db, 'gradeSheets'), where('classId', '==', cId), limit(50)),
+            (snap) => {
+              setRawGradebookSheets(snap.docs.map((d) => mapGradeSheetDoc(d.id, d.data(), cId)));
+              markSynced();
+            },
+            onListenError('teacher-grades')
+          ),
+          onSnapshot(
+            query(collection(db, 'timetable'), where('classId', '==', cId), limit(100)),
+            (snap) => {
+              ttClassMap.clear();
+              snap.docs.forEach((d) => ttClassMap.set(d.id, mapTimetableDoc(d.id, d.data(), cId)));
+              syncTt();
+            },
+            onListenError('teacher-tt-class')
+          ),
+          onSnapshot(
+            query(collection(db, 'timetable'), where('teacherUid', '==', user.uid), limit(100)),
+            (snap) => {
+              ttMineMap.clear();
+              snap.docs.forEach((d) => ttMineMap.set(d.id, mapTimetableDoc(d.id, d.data(), cId)));
+              syncTt();
+            },
+            onListenError('teacher-tt-mine')
+          ),
+          onSnapshot(
+            query(collection(db, 'announcements'), where('audience', '==', 'all'), limit(30)),
+            (snap) => {
+              annAllMap.clear();
+              snap.docs.forEach((d) => annAllMap.set(d.id, mapAnnouncementDoc(d.id, d.data())));
+              syncAnn();
+            },
+            onListenError('teacher-ann-all')
+          ),
+          onSnapshot(
+            query(collection(db, 'announcements'), where('audience', '==', 'teachers'), limit(30)),
+            (snap) => {
+              annTeacherMap.clear();
+              snap.docs.forEach((d) => annTeacherMap.set(d.id, mapAnnouncementDoc(d.id, d.data())));
+              syncAnn();
+            },
+            onListenError('teacher-ann-teachers')
+          )
+        );
+      } else if (r === 'finance') {
+        clearAllData();
+        unsubs.push(
+          onSnapshot(
+            query(collection(db, 'feeRecords'), limit(300)),
+            (snap) => {
+              setFeeLedger(snap.docs.map((d) => mapFeeDoc(d.id, d.data())));
+              markSynced();
+            },
+            onListenError('finance-fees')
+          ),
+          onSnapshot(
+            query(collection(db, 'payments'), limit(200)),
+            (snap) => {
+              setRawReceipts(snap.docs.map((d) => mapPaymentDoc(d.id, d.data())));
+              markSynced();
+            },
+            onListenError('finance-payments')
+          ),
+          onSnapshot(
+            query(collection(db, 'expenses'), limit(200)),
+            (snap) => {
+              setExpenses(snap.docs.map((d) => mapExpenseDoc(d.id, d.data())));
+              markSynced();
+            },
+            onListenError('finance-expenses')
+          ),
+          onSnapshot(
+            query(collection(db, 'salaries'), limit(200)),
+            (snap) => {
+              setSalaries(snap.docs.map((d) => mapSalaryDoc(d.id, d.data())));
+              markSynced();
+            },
+            onListenError('finance-salaries')
+          ),
+          onSnapshot(
+            query(collection(db, 'transactions'), limit(200)),
+            (snap) => {
+              setTransactions(snap.docs.map((d) => mapTransactionDoc(d.id, d.data())));
+              markSynced();
+            },
+            onListenError('finance-transactions')
+          ),
+          onSnapshot(
+            query(collection(db, 'cashierClosings'), limit(50)),
+            (snap) => {
+              const today = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+              setCashierClosedToday(snap.docs.some((d) => String(d.data().date || '') === today));
+            },
+            onListenError('finance-closings')
+          )
+        );
+      } else if (r === 'student' && profile.studentId) {
+        clearAllData();
+        const sId = profile.studentId;
+        const cId = profile.classId || '';
+        const annAllMap = new Map<string, AnnouncementItem>();
+        const annStuMap = new Map<string, AnnouncementItem>();
+        const syncAnn = () => {
+          const merged = new Map<string, AnnouncementItem>();
+          annAllMap.forEach((v, k) => merged.set(k, v));
+          annStuMap.forEach((v, k) => {
+            if (!v.classId || v.classId === cId) merged.set(k, v);
+          });
+          setAnnouncements(Array.from(merged.values()));
+        };
+
+        if (cId) {
+          unsubs.push(
+            onSnapshot(
+              doc(db, 'classes', cId),
+              (snap) => {
+                setRawClasses(snap.exists() ? [mapClassDoc(snap.id, snap.data())] : []);
+                markSynced();
+              },
+              onListenError('student-class')
+            ),
+            onSnapshot(
+              query(collection(db, 'timetable'), where('classId', '==', cId), limit(80)),
+              (snap) => {
+                setTimetableSlots(snap.docs.map((d) => mapTimetableDoc(d.id, d.data(), cId)));
+                markSynced();
+              },
+              onListenError('student-timetable')
+            )
+          );
+        }
+
+        unsubs.push(
+          onSnapshot(
+            doc(db, 'students', cleanId(sId)),
+            (snap) => {
+              if (snap.exists()) {
+                setRawStudents([mapStudentDoc(snap.id, snap.data(), cId)]);
+                setSelectedStudentId(snap.id);
+              } else {
+                setRawStudents([]);
+              }
+              markSynced();
+            },
+            onListenError('student-profile')
+          ),
+          onSnapshot(
+            query(collection(db, 'attendance'), where('studentId', '==', sId), limit(20)),
+            (snap) => {
+              setAttendanceRecords(snap.docs.map((d) => mapAttendanceDoc(d.id, d.data(), cId)));
+              markSynced();
+            },
+            onListenError('student-attendance')
+          ),
+          onSnapshot(
+            query(collection(db, 'publishedMarks'), where('studentId', '==', sId), limit(30)),
+            (snap) => {
+              setPublishedMarks(snap.docs.map((d) => mapPublishedMarkDoc(d.id, d.data(), sId, cId)));
+              markSynced();
+            },
+            onListenError('student-marks')
+          ),
+          onSnapshot(
+            query(collection(db, 'announcements'), where('audience', '==', 'all'), limit(20)),
+            (snap) => {
+              annAllMap.clear();
+              snap.docs.forEach((d) => annAllMap.set(d.id, mapAnnouncementDoc(d.id, d.data())));
+              syncAnn();
+            },
+            onListenError('student-ann-all')
+          ),
+          onSnapshot(
+            query(collection(db, 'announcements'), where('audience', '==', 'students'), limit(20)),
+            (snap) => {
+              annStuMap.clear();
+              snap.docs.forEach((d) => annStuMap.set(d.id, mapAnnouncementDoc(d.id, d.data())));
+              syncAnn();
+            },
+            onListenError('student-ann-students')
+          )
+        );
+      }
+
+      unsubsRef.current = unsubs;
+      setIsSyncing(false);
+    },
+    [clearAllData, clearListeners]
+  );
 
   // Firebase Auth Session Listener — verifies admin lock or active profile on refresh
   useEffect(() => {
@@ -1069,7 +1026,7 @@ export function ErpProvider({ children }: { children: React.ReactNode }) {
       try {
         const providerId = user.providerData[0]?.providerId;
         if (providerId === 'google.com') {
-          const adminSnap = await getDoc(doc(db, 'config', 'admin'));
+          const adminSnap = await getDocWithRetry(doc(db, 'config', 'admin'));
           if (!adminSnap.exists() || adminSnap.data().uid !== user.uid) {
             await signOut(auth);
             setUserProfile(null);
@@ -1078,7 +1035,7 @@ export function ErpProvider({ children }: { children: React.ReactNode }) {
             setAuthReady(true);
             return;
           }
-          const profileSnap = await getDoc(doc(db, 'users', user.uid));
+          const profileSnap = await getDocWithRetry(doc(db, 'users', user.uid));
           const prof: UserProfile = profileSnap.exists()
             ? ({
                 uid: user.uid,
@@ -1100,7 +1057,7 @@ export function ErpProvider({ children }: { children: React.ReactNode }) {
           void loadRoleScopedData(user, prof);
         } else {
           // 6-digit Email/Password account
-          const profileSnap = await getDoc(doc(db, 'users', user.uid));
+          const profileSnap = await getDocWithRetry(doc(db, 'users', user.uid));
           if (!profileSnap.exists()) {
             await signOut(auth);
             setUserProfile(null);
@@ -1137,7 +1094,15 @@ export function ErpProvider({ children }: { children: React.ReactNode }) {
           void loadRoleScopedData(user, prof);
         }
       } catch (err) {
-        console.error('Session verification failed:', err);
+        if (isOfflineError(err)) {
+          setAuthError(
+            'Could not reach the Fatuga cloud database right now. Check your internet connection or VPN/firewall and try signing in again.'
+          );
+          console.warn('Firestore unreachable during session verification:', err);
+        } else {
+          setAuthError('Session verification failed. Please sign in again.');
+          console.error('Session verification failed:', err);
+        }
       } finally {
         setAuthReady(true);
       }
@@ -1163,7 +1128,7 @@ export function ErpProvider({ children }: { children: React.ReactNode }) {
       }
 
       const adminRef = doc(db, 'config', 'admin');
-      const adminSnap = await getDoc(adminRef);
+      const adminSnap = await getDocWithRetry(adminRef);
       let claimed = false;
 
       if (!adminSnap.exists()) {
@@ -1228,7 +1193,11 @@ export function ErpProvider({ children }: { children: React.ReactNode }) {
       }
       return { ok: true, claimed };
     } catch (error) {
-      const msg = error instanceof Error ? error.message : 'Google Admin sign-in failed or was cancelled.';
+      const msg = isOfflineError(error)
+        ? 'Could not reach Cloud Firestore. Check your internet connection or VPN/firewall and try again.'
+        : error instanceof Error
+        ? error.message
+        : 'Google Admin sign-in failed or was cancelled.';
       setAuthError(msg);
       showToast(msg, 'error');
       return { ok: false, error: msg };
@@ -1259,7 +1228,7 @@ export function ErpProvider({ children }: { children: React.ReactNode }) {
       try {
         const cred = await signInWithEmailAndPassword(auth, usernameToEmail(cleanUser), password);
         const user = cred.user;
-        const profSnap = await getDoc(doc(db, 'users', user.uid));
+        const profSnap = await getDocWithRetry(doc(db, 'users', user.uid));
 
         if (!profSnap.exists()) {
           await signOut(auth);
@@ -1304,19 +1273,12 @@ export function ErpProvider({ children }: { children: React.ReactNode }) {
         showToast(`Welcome back, ${prof.displayName} (${loadedRole}).`);
         return { ok: true };
       } catch (error) {
-        const rawMsg = error instanceof Error ? error.message : 'Sign-in failed.';
-        let friendly = 'Invalid 6-digit username or password.';
-        if (rawMsg.includes('operation-not-allowed')) {
-          friendly =
-            'Email/Password sign-in is not enabled yet in Firebase Console. Enable it under Authentication → Sign-in method.';
-        } else if (rawMsg.includes('user-disabled')) {
-          friendly = 'This account is disabled. Contact the school Admin.';
-        } else if (rawMsg.includes('network-request-failed')) {
-          friendly = 'Network error. Please check your internet connection.';
-        }
-        setAuthError(friendly);
-        showToast(friendly, 'error');
-        return { ok: false, error: friendly };
+        const code = getFirebaseErrorCode(error);
+        const exact = formatExactFirebaseError(error, 'Sign-in failed');
+        console.error('[Fatuga Auth Sign-In Error]', { code, error });
+        setAuthError(exact);
+        showToast(exact, 'error');
+        return { ok: false, error: exact };
       } finally {
         authFlowBusyRef.current = false;
       }
@@ -1325,16 +1287,35 @@ export function ErpProvider({ children }: { children: React.ReactNode }) {
   );
 
   const signOutFirebase = useCallback(async () => {
+    clearListeners();
+    let signOutErr: unknown = null;
     try {
-      await signOut(auth);
+      const signOutTask = Promise.allSettled([
+        signOut(auth),
+        signOutSecondaryIfInitialized(),
+      ]);
+      const timeoutTask = new Promise<void>((resolve) => setTimeout(resolve, 3000));
+      const result = await Promise.race([signOutTask, timeoutTask]);
+      if (Array.isArray(result) && result[0].status === 'rejected') {
+        signOutErr = result[0].reason;
+      }
+    } catch (error) {
+      signOutErr = error;
+    } finally {
+      clearAllData();
+      setFirebaseUser(null);
       setUserProfile(null);
       setAuthError(null);
       setCurrentPageRaw('login');
-      showToast('Signed out cleanly.');
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : 'Sign-out failed.', 'error');
+      authFlowBusyRef.current = false;
     }
-  }, [showToast]);
+
+    if (signOutErr) {
+      showToast('Signed out of this screen. If needed, refresh the page to finish.', 'warning');
+    } else {
+      showToast('Signed out cleanly.');
+    }
+  }, [clearAllData, clearListeners, showToast]);
 
   // ------------------------------------------------------------------
   // Cloud Sync Helpers (All respect Firestore rules)
@@ -1344,123 +1325,517 @@ export function ErpProvider({ children }: { children: React.ReactNode }) {
       if (!firebaseUser || !userProfile || userProfile.status !== 'Active') return;
       if (userProfile.role !== 'admin' && userProfile.role !== 'teacher') return;
       const sid = cleanId(stu.id);
-      const classId = stu.classId || (userProfile.role === 'teacher' ? userProfile.classId : toClassId(stu.grade)) || 'grade-10-a';
-      const ref = doc(db, 'students', sid);
-      const existing = await getDoc(ref).catch(() => null);
-      await setDoc(ref, {
-        studentId: sid,
-        studentCode: stu.studentCode.slice(0, 32),
-        fullName: stu.fullName.slice(0, 120),
-        classId,
-        grade: stu.grade.slice(0, 40),
-        sheetId: stu.sheetId.slice(0, 64),
-        shift: stu.shift,
-        status: stu.status,
-        gender: stu.gender,
-        dob: stu.dob.slice(0, 32),
-        guardianName: stu.guardianName.slice(0, 120),
-        guardianPhone: stu.guardianPhone.slice(0, 40),
-        guardianRelation: stu.guardianRelation.slice(0, 40),
-        address: stu.address.slice(0, 240),
-        attendancePct: stu.attendancePct,
-        averageScore: stu.averageScore,
-        customFields: stu.customFields || {},
-        createdAt: existing && existing.exists() ? existing.data().createdAt : serverTimestamp(),
-        updatedAt: serverTimestamp(),
+      const classId = stu.classId || (userProfile.role === 'teacher' ? userProfile.classId : toClassId(stu.grade)) || '';
+      if (!classId) {
+        showToast('Please assign a class before saving this student.', 'error');
+        return;
+      }
+      await trackSave(async () => {
+        const ref = doc(db, 'students', sid);
+        const existing = await getDoc(ref).catch(() => null);
+        await setDoc(ref, {
+          studentId: sid,
+          studentCode: stu.studentCode.slice(0, 32),
+          fullName: stu.fullName.slice(0, 120),
+          classId,
+          grade: stu.grade.slice(0, 40),
+          sheetId: stu.sheetId.slice(0, 64),
+          shift: stu.shift,
+          status: stu.status,
+          gender: stu.gender,
+          dob: stu.dob.slice(0, 32),
+          guardianName: stu.guardianName.slice(0, 120),
+          guardianPhone: stu.guardianPhone.slice(0, 40),
+          guardianRelation: stu.guardianRelation.slice(0, 40),
+          address: stu.address.slice(0, 240),
+          previousSchool: (stu.previousSchool || '').slice(0, 160),
+          avatarUrl: (stu.avatarUrl || '').slice(0, 220000),
+          attendancePct: stu.attendancePct,
+          averageScore: stu.averageScore,
+          customFields: stu.customFields || {},
+          history: Array.isArray(stu.history) ? stu.history : [],
+          deleted: Boolean(stu.deleted),
+          createdAt: existing && existing.exists() ? existing.data().createdAt : serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
       });
     },
-    [firebaseUser, userProfile]
+    [firebaseUser, showToast, trackSave, userProfile]
   );
 
-  const removeStudent = useCallback(
-    async (studentId: string) => {
-      setStudents((prev) => prev.filter((s) => s.id !== studentId));
-      if (firebaseUser && (userProfile?.role === 'admin' || userProfile?.role === 'teacher')) {
-        try {
-          await deleteDoc(doc(db, 'students', cleanId(studentId)));
-        } catch (error) {
-          showToast(error instanceof Error ? error.message : 'Unable to remove student from cloud.', 'error');
-        }
+  const makeSoftDeleteMeta = useCallback(() => {
+    const nowLabel = new Date().toLocaleString('en-GB', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+    return {
+      deleted: true,
+      deletedAt: nowLabel,
+      deletedBy: (userProfile?.displayName || 'User').slice(0, 120),
+    };
+  }, [userProfile]);
+
+  const softDeleteStudent = useCallback(
+    async (studentId: string): Promise<ActionResult> => {
+      if (!firebaseUser || !userProfile || (userProfile.role !== 'admin' && userProfile.role !== 'teacher')) {
+        const error = 'You do not have permission to delete students.';
+        showToast(error, 'error');
+        return { ok: false, error };
       }
-      addAuditLog(`Removed student ${studentId}`, 'Students');
-      showToast('Student removed from class roster.');
+      const target = rawStudents.find((s) => s.id === studentId);
+      if (userProfile.role === 'teacher' && target && target.classId !== userProfile.classId) {
+        const error = 'Teachers can only delete students in their own assigned class.';
+        showToast(error, 'error');
+        return { ok: false, error };
+      }
+      const meta = makeSoftDeleteMeta();
+      try {
+        await trackSave(() =>
+          updateDoc(doc(db, 'students', cleanId(studentId)), {
+            ...meta,
+            updatedAt: serverTimestamp(),
+          })
+        );
+        addAuditLog(`Moved student ${target?.fullName || studentId} to Recycle Bin`, 'Recycle Bin');
+        showToast(`${target?.fullName || 'Student'} moved to Recycle Bin.`);
+        return { ok: true };
+      } catch (error) {
+        const msg = isOfflineError(error)
+          ? 'No internet connection. Saved offline and will sync when back online.'
+          : error instanceof Error
+          ? error.message
+          : 'Unable to delete student.';
+        showToast(msg, 'error');
+        return { ok: false, error: msg };
+      }
     },
-    [addAuditLog, firebaseUser, showToast, userProfile]
+    [addAuditLog, firebaseUser, makeSoftDeleteMeta, rawStudents, showToast, trackSave, userProfile]
+  );
+
+  const removeStudent = softDeleteStudent;
+
+  const restoreStudent = useCallback(
+    async (studentId: string): Promise<ActionResult> => {
+      if (!firebaseUser || userProfile?.role !== 'admin') {
+        return { ok: false, error: 'Only Admin can restore deleted students.' };
+      }
+      const target = rawStudents.find((s) => s.id === studentId);
+      try {
+        await trackSave(() =>
+          updateDoc(doc(db, 'students', cleanId(studentId)), {
+            deleted: false,
+            deletedAt: '',
+            deletedBy: '',
+            updatedAt: serverTimestamp(),
+          })
+        );
+        addAuditLog(`Restored student ${target?.fullName || studentId}`, 'Recycle Bin');
+        showToast(`${target?.fullName || 'Student'} restored.`);
+        return { ok: true };
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : 'Unable to restore student.';
+        showToast(msg, 'error');
+        return { ok: false, error: msg };
+      }
+    },
+    [addAuditLog, firebaseUser, rawStudents, showToast, trackSave, userProfile]
+  );
+
+  const permanentlyDeleteStudent = useCallback(
+    async (studentId: string): Promise<ActionResult> => {
+      if (!firebaseUser || userProfile?.role !== 'admin') {
+        return { ok: false, error: 'Only Admin can permanently delete students.' };
+      }
+      const target = rawStudents.find((s) => s.id === studentId);
+      try {
+        await trackSave(() => deleteDoc(doc(db, 'students', cleanId(studentId))));
+        addAuditLog(`Permanently deleted student ${target?.fullName || studentId}`, 'Recycle Bin');
+        showToast(`${target?.fullName || 'Student'} permanently deleted.`);
+        return { ok: true };
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : 'Unable to permanently delete student.';
+        showToast(msg, 'error');
+        return { ok: false, error: msg };
+      }
+    },
+    [addAuditLog, firebaseUser, rawStudents, showToast, trackSave, userProfile]
+  );
+
+  const softDeleteClass = useCallback(
+    async (classId: string): Promise<ActionResult> => {
+      if (!firebaseUser || userProfile?.role !== 'admin') {
+        return { ok: false, error: 'Only Admin can delete classes.' };
+      }
+      const target = rawClasses.find((c) => c.id === classId);
+      const meta = makeSoftDeleteMeta();
+      try {
+        await trackSave(() =>
+          updateDoc(doc(db, 'classes', classId), {
+            ...meta,
+            updatedAt: serverTimestamp(),
+          })
+        );
+        addAuditLog(`Moved class ${target?.name || classId} to Recycle Bin`, 'Recycle Bin');
+        showToast(`Class ${target?.name || classId} moved to Recycle Bin.`);
+        return { ok: true };
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : 'Unable to delete class.';
+        showToast(msg, 'error');
+        return { ok: false, error: msg };
+      }
+    },
+    [addAuditLog, firebaseUser, makeSoftDeleteMeta, rawClasses, showToast, trackSave, userProfile]
+  );
+
+  const restoreClass = useCallback(
+    async (classId: string): Promise<ActionResult> => {
+      if (!firebaseUser || userProfile?.role !== 'admin') {
+        return { ok: false, error: 'Only Admin can restore classes.' };
+      }
+      const target = rawClasses.find((c) => c.id === classId);
+      try {
+        await trackSave(() =>
+          updateDoc(doc(db, 'classes', classId), {
+            deleted: false,
+            deletedAt: '',
+            deletedBy: '',
+            updatedAt: serverTimestamp(),
+          })
+        );
+        addAuditLog(`Restored class ${target?.name || classId}`, 'Recycle Bin');
+        showToast(`Class ${target?.name || classId} restored.`);
+        return { ok: true };
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : 'Unable to restore class.';
+        showToast(msg, 'error');
+        return { ok: false, error: msg };
+      }
+    },
+    [addAuditLog, firebaseUser, rawClasses, showToast, trackSave, userProfile]
+  );
+
+  const permanentlyDeleteClass = useCallback(
+    async (classId: string): Promise<ActionResult> => {
+      if (!firebaseUser || userProfile?.role !== 'admin') {
+        return { ok: false, error: 'Only Admin can permanently delete classes.' };
+      }
+      const target = rawClasses.find((c) => c.id === classId);
+      try {
+        await trackSave(() => deleteDoc(doc(db, 'classes', classId)));
+        addAuditLog(`Permanently deleted class ${target?.name || classId}`, 'Recycle Bin');
+        showToast(`Class ${target?.name || classId} permanently deleted.`);
+        return { ok: true };
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : 'Unable to permanently delete class.';
+        showToast(msg, 'error');
+        return { ok: false, error: msg };
+      }
+    },
+    [addAuditLog, firebaseUser, rawClasses, showToast, trackSave, userProfile]
+  );
+
+  const softDeleteGradeSheet = useCallback(
+    async (sheetId: string): Promise<ActionResult> => {
+      if (!firebaseUser || !userProfile || (userProfile.role !== 'admin' && userProfile.role !== 'teacher')) {
+        return { ok: false, error: 'Permission denied.' };
+      }
+      const target = rawGradebookSheets.find((g) => g.id === sheetId);
+      const meta = makeSoftDeleteMeta();
+      try {
+        await trackSave(() =>
+          updateDoc(doc(db, 'gradeSheets', cleanId(sheetId)), {
+            ...meta,
+            updatedBy: firebaseUser.uid,
+            updatedAt: serverTimestamp(),
+          })
+        );
+        addAuditLog(`Moved grade sheet ${target?.name || sheetId} to Recycle Bin`, 'Recycle Bin');
+        showToast('Grade sheet moved to Recycle Bin.');
+        return { ok: true };
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : 'Unable to delete grade sheet.';
+        showToast(msg, 'error');
+        return { ok: false, error: msg };
+      }
+    },
+    [addAuditLog, firebaseUser, makeSoftDeleteMeta, rawGradebookSheets, showToast, trackSave, userProfile]
+  );
+
+  const restoreGradeSheet = useCallback(
+    async (sheetId: string): Promise<ActionResult> => {
+      if (!firebaseUser || userProfile?.role !== 'admin') {
+        return { ok: false, error: 'Only Admin can restore grade sheets.' };
+      }
+      const target = rawGradebookSheets.find((g) => g.id === sheetId);
+      try {
+        await trackSave(() =>
+          updateDoc(doc(db, 'gradeSheets', cleanId(sheetId)), {
+            deleted: false,
+            deletedAt: '',
+            deletedBy: '',
+            updatedBy: firebaseUser.uid,
+            updatedAt: serverTimestamp(),
+          })
+        );
+        addAuditLog(`Restored grade sheet ${target?.name || sheetId}`, 'Recycle Bin');
+        showToast('Grade sheet restored.');
+        return { ok: true };
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : 'Unable to restore grade sheet.';
+        showToast(msg, 'error');
+        return { ok: false, error: msg };
+      }
+    },
+    [addAuditLog, firebaseUser, rawGradebookSheets, showToast, trackSave, userProfile]
+  );
+
+  const permanentlyDeleteGradeSheet = useCallback(
+    async (sheetId: string): Promise<ActionResult> => {
+      if (!firebaseUser || userProfile?.role !== 'admin') {
+        return { ok: false, error: 'Only Admin can permanently delete grade sheets.' };
+      }
+      const target = rawGradebookSheets.find((g) => g.id === sheetId);
+      try {
+        await trackSave(() => deleteDoc(doc(db, 'gradeSheets', cleanId(sheetId))));
+        addAuditLog(`Permanently deleted grade sheet ${target?.name || sheetId}`, 'Recycle Bin');
+        showToast('Grade sheet permanently deleted.');
+        return { ok: true };
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : 'Unable to permanently delete grade sheet.';
+        showToast(msg, 'error');
+        return { ok: false, error: msg };
+      }
+    },
+    [addAuditLog, firebaseUser, rawGradebookSheets, showToast, trackSave, userProfile]
+  );
+
+  const softDeletePayment = useCallback(
+    async (paymentId: string): Promise<ActionResult> => {
+      if (!firebaseUser || !userProfile || (userProfile.role !== 'admin' && userProfile.role !== 'finance')) {
+        return { ok: false, error: 'Only Admin or Finance can delete payment records.' };
+      }
+      const target = rawReceipts.find((r) => r.id === paymentId);
+      const meta = makeSoftDeleteMeta();
+      try {
+        await trackSave(() =>
+          updateDoc(doc(db, 'payments', cleanId(paymentId)), {
+            ...meta,
+          })
+        );
+        addAuditLog(`Moved payment ${target?.receiptNo || paymentId} to Recycle Bin`, 'Recycle Bin');
+        showToast('Payment moved to Recycle Bin.');
+        return { ok: true };
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : 'Unable to delete payment.';
+        showToast(msg, 'error');
+        return { ok: false, error: msg };
+      }
+    },
+    [addAuditLog, firebaseUser, makeSoftDeleteMeta, rawReceipts, showToast, trackSave, userProfile]
+  );
+
+  const restorePayment = useCallback(
+    async (paymentId: string): Promise<ActionResult> => {
+      if (!firebaseUser || userProfile?.role !== 'admin') {
+        return { ok: false, error: 'Only Admin can restore payments.' };
+      }
+      const target = rawReceipts.find((r) => r.id === paymentId);
+      try {
+        await trackSave(() =>
+          updateDoc(doc(db, 'payments', cleanId(paymentId)), {
+            deleted: false,
+            deletedAt: '',
+            deletedBy: '',
+          })
+        );
+        addAuditLog(`Restored payment ${target?.receiptNo || paymentId}`, 'Recycle Bin');
+        showToast('Payment restored.');
+        return { ok: true };
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : 'Unable to restore payment.';
+        showToast(msg, 'error');
+        return { ok: false, error: msg };
+      }
+    },
+    [addAuditLog, firebaseUser, rawReceipts, showToast, trackSave, userProfile]
+  );
+
+  const permanentlyDeletePayment = useCallback(
+    async (paymentId: string): Promise<ActionResult> => {
+      if (!firebaseUser || userProfile?.role !== 'admin') {
+        return { ok: false, error: 'Only Admin can permanently delete payments.' };
+      }
+      const target = rawReceipts.find((r) => r.id === paymentId);
+      try {
+        await trackSave(() => deleteDoc(doc(db, 'payments', cleanId(paymentId))));
+        addAuditLog(`Permanently deleted payment ${target?.receiptNo || paymentId}`, 'Recycle Bin');
+        showToast('Payment permanently deleted.');
+        return { ok: true };
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : 'Unable to permanently delete payment.';
+        showToast(msg, 'error');
+        return { ok: false, error: msg };
+      }
+    },
+    [addAuditLog, firebaseUser, rawReceipts, showToast, trackSave, userProfile]
+  );
+
+  const softDeleteStaff = useCallback(
+    async (staffId: string): Promise<ActionResult> => {
+      if (!firebaseUser || userProfile?.role !== 'admin') {
+        return { ok: false, error: 'Only Admin can delete staff records.' };
+      }
+      const target = rawStaff.find((t) => t.id === staffId);
+      const meta = makeSoftDeleteMeta();
+      try {
+        await trackSave(() =>
+          updateDoc(doc(db, 'staff', cleanId(staffId)), {
+            ...meta,
+            updatedAt: serverTimestamp(),
+          })
+        );
+        addAuditLog(`Moved staff member ${target?.fullName || staffId} to Recycle Bin`, 'Recycle Bin');
+        showToast(`${target?.fullName || 'Staff member'} moved to Recycle Bin.`);
+        return { ok: true };
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : 'Unable to delete staff member.';
+        showToast(msg, 'error');
+        return { ok: false, error: msg };
+      }
+    },
+    [addAuditLog, firebaseUser, makeSoftDeleteMeta, rawStaff, showToast, trackSave, userProfile]
+  );
+
+  const restoreStaff = useCallback(
+    async (staffId: string): Promise<ActionResult> => {
+      if (!firebaseUser || userProfile?.role !== 'admin') {
+        return { ok: false, error: 'Only Admin can restore staff records.' };
+      }
+      const target = rawStaff.find((t) => t.id === staffId);
+      try {
+        await trackSave(() =>
+          updateDoc(doc(db, 'staff', cleanId(staffId)), {
+            deleted: false,
+            deletedAt: '',
+            deletedBy: '',
+            updatedAt: serverTimestamp(),
+          })
+        );
+        addAuditLog(`Restored staff member ${target?.fullName || staffId}`, 'Recycle Bin');
+        showToast(`${target?.fullName || 'Staff member'} restored.`);
+        return { ok: true };
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : 'Unable to restore staff member.';
+        showToast(msg, 'error');
+        return { ok: false, error: msg };
+      }
+    },
+    [addAuditLog, firebaseUser, rawStaff, showToast, trackSave, userProfile]
+  );
+
+  const permanentlyDeleteStaff = useCallback(
+    async (staffId: string): Promise<ActionResult> => {
+      if (!firebaseUser || userProfile?.role !== 'admin') {
+        return { ok: false, error: 'Only Admin can permanently delete staff records.' };
+      }
+      const target = rawStaff.find((t) => t.id === staffId);
+      try {
+        await trackSave(() => deleteDoc(doc(db, 'staff', cleanId(staffId))));
+        addAuditLog(`Permanently deleted staff member ${target?.fullName || staffId}`, 'Recycle Bin');
+        showToast(`${target?.fullName || 'Staff member'} permanently deleted.`);
+        return { ok: true };
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : 'Unable to permanently delete staff member.';
+        showToast(msg, 'error');
+        return { ok: false, error: msg };
+      }
+    },
+    [addAuditLog, firebaseUser, rawStaff, showToast, trackSave, userProfile]
   );
 
   const saveAttendanceToCloud = useCallback(
     async (record: AttendanceRecord) => {
       if (!firebaseUser || !userProfile || (userProfile.role !== 'admin' && userProfile.role !== 'teacher')) return;
       const rid = cleanId(record.studentId);
-      const classId = record.classId || (userProfile.role === 'teacher' ? userProfile.classId : toClassId(record.grade)) || 'grade-10-a';
-      await setDoc(doc(db, 'attendance', rid), {
-        recordId: rid,
-        studentId: cleanId(record.studentId),
-        studentCode: record.studentCode.slice(0, 32),
-        fullName: record.fullName.slice(0, 120),
-        classId,
-        grade: record.grade.slice(0, 40),
-        marks: record.marks,
-        meta: record.meta || {},
-        updatedBy: firebaseUser.uid,
-        updatedAt: serverTimestamp(),
-      });
+      const classId = record.classId || (userProfile.role === 'teacher' ? userProfile.classId : toClassId(record.grade)) || '';
+      if (!classId) return;
+      await trackSave(() =>
+        setDoc(doc(db, 'attendance', rid), {
+          recordId: rid,
+          studentId: cleanId(record.studentId),
+          studentCode: record.studentCode.slice(0, 32),
+          fullName: record.fullName.slice(0, 120),
+          classId,
+          grade: record.grade.slice(0, 40),
+          marks: record.marks,
+          meta: record.meta || {},
+          updatedBy: firebaseUser.uid,
+          updatedAt: serverTimestamp(),
+        })
+      );
     },
-    [firebaseUser, userProfile]
+    [firebaseUser, trackSave, userProfile]
   );
 
   const saveGradeSheetToCloud = useCallback(
     async (sheet: GradebookSheet) => {
       if (!firebaseUser || !userProfile || (userProfile.role !== 'admin' && userProfile.role !== 'teacher')) return;
       const sid = cleanId(sheet.id);
-      const classId = sheet.classId || (userProfile.role === 'teacher' ? userProfile.classId : toClassId(sheet.className)) || 'grade-10-a';
+      const classId = sheet.classId || (userProfile.role === 'teacher' ? userProfile.classId : toClassId(sheet.className)) || '';
+      if (!classId) return;
       const safeStage =
         userProfile.role === 'teacher' && (sheet.stage === 'Approved' || sheet.stage === 'Published')
           ? 'Review'
           : sheet.stage;
 
-      await setDoc(doc(db, 'gradeSheets', sid), {
-        id: sid,
-        name: sheet.name.slice(0, 120),
-        classId,
-        className: sheet.className.slice(0, 64),
-        term: sheet.term.slice(0, 64),
-        stage: safeStage,
-        subjects: sheet.subjects,
-        rows: sheet.rows,
-        updatedBy: firebaseUser.uid,
-        updatedAt: serverTimestamp(),
-      });
+      await trackSave(async () => {
+        await setDoc(doc(db, 'gradeSheets', sid), {
+          id: sid,
+          name: sheet.name.slice(0, 120),
+          classId,
+          className: sheet.className.slice(0, 64),
+          term: sheet.term.slice(0, 64),
+          stage: safeStage,
+          subjects: sheet.subjects,
+          rows: sheet.rows,
+          deleted: Boolean(sheet.deleted),
+          updatedBy: firebaseUser.uid,
+          updatedAt: serverTimestamp(),
+        });
 
-      // Only Admin writes publishedMarks when publishing a sheet!
-      if (userProfile.role === 'admin' && safeStage === 'Published') {
-        for (const row of sheet.rows) {
-          const entries = sheet.subjects.map((sub) => {
-            const sc = row.scores[sub.key] || '';
-            return {
-              subject: sub.label,
-              score: sc,
-              gradeLetter: scoreToLetter(sc),
-            };
-          });
-          const nums = entries.map((e) => Number(e.score)).filter((n) => !isNaN(n) && n > 0);
-          const avg = nums.length > 0 ? Math.round((nums.reduce((a, b) => a + b, 0) / nums.length) * 10) / 10 : 0;
-          const mid = cleanId(`${sid}_${row.studentId}`);
-          await setDoc(doc(db, 'publishedMarks', mid), {
-            id: mid,
-            studentId: cleanId(row.studentId),
-            classId,
-            sheetId: sid,
-            sheetName: sheet.name.slice(0, 120),
-            term: sheet.term.slice(0, 64),
-            entries,
-            average: avg,
-            publishedAt: serverTimestamp(),
-          });
+        // Only Admin writes publishedMarks when publishing a sheet!
+        if (userProfile.role === 'admin' && safeStage === 'Published') {
+          for (const row of sheet.rows) {
+            const entries = sheet.subjects.map((sub) => {
+              const sc = row.scores[sub.key] || '';
+              return {
+                subject: sub.label,
+                score: sc,
+                gradeLetter: scoreToLetter(sc),
+              };
+            });
+            const nums = entries.map((e) => Number(e.score)).filter((n) => !isNaN(n) && n > 0);
+            const avg = nums.length > 0 ? Math.round((nums.reduce((a, b) => a + b, 0) / nums.length) * 10) / 10 : 0;
+            const mid = cleanId(`${sid}_${row.studentId}`);
+            await setDoc(doc(db, 'publishedMarks', mid), {
+              id: mid,
+              studentId: cleanId(row.studentId),
+              classId,
+              sheetId: sid,
+              sheetName: sheet.name.slice(0, 120),
+              term: sheet.term.slice(0, 64),
+              entries,
+              average: avg,
+              publishedAt: serverTimestamp(),
+            });
+          }
         }
-      }
+      });
     },
-    [firebaseUser, userProfile]
+    [firebaseUser, trackSave, userProfile]
   );
 
   const saveTimetableSlotToCloud = useCallback(
@@ -1468,29 +1843,33 @@ export function ErpProvider({ children }: { children: React.ReactNode }) {
       if (!firebaseUser || userProfile?.role !== 'admin') return;
       const sid = cleanId(slot.id);
       const classId = slot.classId || toClassId(slot.className);
-      await setDoc(doc(db, 'timetable', sid), {
-        id: sid,
-        day: slot.day,
-        periodId: slot.periodId,
-        classId,
-        className: slot.className.slice(0, 64),
-        subject: slot.subject.slice(0, 64),
-        teacherId: slot.teacherId.slice(0, 128),
-        teacherUid: (slot.teacherUid || '').slice(0, 128),
-        teacherName: slot.teacherName.slice(0, 120),
-        room: slot.room.slice(0, 40),
-        updatedAt: serverTimestamp(),
-      });
+      await trackSave(() =>
+        setDoc(doc(db, 'timetable', sid), {
+          id: sid,
+          day: slot.day,
+          periodId: slot.periodId,
+          classId,
+          className: slot.className.slice(0, 64),
+          subject: slot.subject.slice(0, 64),
+          teacherId: slot.teacherId.slice(0, 128),
+          teacherUid: (slot.teacherUid || '').slice(0, 128),
+          teacherName: slot.teacherName.slice(0, 120),
+          room: slot.room.slice(0, 40),
+          updatedAt: serverTimestamp(),
+        })
+      );
     },
-    [firebaseUser, userProfile]
+    [firebaseUser, trackSave, userProfile]
   );
 
   const deleteTimetableSlotFromCloud = useCallback(
     async (slotId: string) => {
       if (!firebaseUser || userProfile?.role !== 'admin') return;
-      await deleteDoc(doc(db, 'timetable', cleanId(slotId))).catch(() => {});
+      await trackSave(() => deleteDoc(doc(db, 'timetable', cleanId(slotId)))).catch((err) => {
+        showToast(err instanceof Error ? err.message : 'Failed to remove timetable slot.', 'error');
+      });
     },
-    [firebaseUser, userProfile]
+    [firebaseUser, showToast, trackSave, userProfile]
   );
 
   const postAnnouncement = useCallback(
@@ -1519,18 +1898,19 @@ export function ErpProvider({ children }: { children: React.ReactNode }) {
         createdBy: userProfile.displayName,
         createdAt: 'Just now',
       };
-      setAnnouncements((prev) => [item, ...prev]);
       if (firebaseUser) {
         try {
-          await setDoc(doc(db, 'announcements', id), {
-            id,
-            title: item.title,
-            message: item.message,
-            audience: item.audience,
-            classId: item.classId || '',
-            createdBy: item.createdBy.slice(0, 120),
-            createdAt: serverTimestamp(),
-          });
+          await trackSave(() =>
+            setDoc(doc(db, 'announcements', id), {
+              id,
+              title: item.title,
+              message: item.message,
+              audience: item.audience,
+              classId: item.classId || '',
+              createdBy: item.createdBy.slice(0, 120),
+              createdAt: serverTimestamp(),
+            })
+          );
         } catch (err) {
           showToast(err instanceof Error ? err.message : 'Failed to save announcement.', 'error');
           return false;
@@ -1540,7 +1920,7 @@ export function ErpProvider({ children }: { children: React.ReactNode }) {
       showToast(`Announcement posted to ${audience}.`);
       return true;
     },
-    [addAuditLog, firebaseUser, showToast, userProfile]
+    [addAuditLog, firebaseUser, showToast, trackSave, userProfile]
   );
 
   // Admin: Push current starter school dataset into Firestore RBAC collections
@@ -1552,13 +1932,20 @@ export function ErpProvider({ children }: { children: React.ReactNode }) {
     try {
       setIsSyncing(true);
 
-      // 1. Classes
-      for (const cls of SCHOOL_CLASS_OPTIONS) {
+      // 1. Classes (preserve live Firestore classes; only push existing loaded classes)
+      for (const cls of classes) {
         await setDoc(doc(db, 'classes', cls.id), {
           id: cls.id,
-          name: cls.name,
+          name: cls.name.slice(0, 64),
+          levelType: cls.levelType,
+          gradeName: cls.gradeName.slice(0, 48),
+          section: cls.section.slice(0, 16),
           shift: cls.shift,
-          room: cls.room,
+          teacherUid: (cls.teacherUid || '').slice(0, 128),
+          teacherName: (cls.teacherName || '').slice(0, 120),
+          capacity: typeof cls.capacity === 'number' ? cls.capacity : 0,
+          room: (cls.room || '').slice(0, 40),
+          archived: Boolean(cls.archived),
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
@@ -1696,6 +2083,7 @@ export function ErpProvider({ children }: { children: React.ReactNode }) {
   }, [
     announcements,
     attendanceRecords,
+    classes,
     expenses,
     feeLedger,
     firebaseUser,
@@ -1714,6 +2102,265 @@ export function ErpProvider({ children }: { children: React.ReactNode }) {
   ]);
 
   // ------------------------------------------------------------------
+  // 2B. Class Management (Admin Only — Firestore Confirmed Before UI Update)
+  // ------------------------------------------------------------------
+  const createClass = useCallback(
+    async (input: CreateClassInput): Promise<ActionResult<ClassRoom>> => {
+      if (!firebaseUser || userProfile?.role !== 'admin') {
+        const error = 'Only the Admin can create classes.';
+        showToast(error, 'error');
+        return { ok: false, error };
+      }
+      const gradeName = input.gradeName.trim();
+      const section = input.section.trim().toUpperCase();
+      if (!gradeName) {
+        return { ok: false, error: 'Grade name is required.' };
+      }
+      const name = buildClassName(gradeName, section);
+      const id = toClassId(name);
+      if (classes.some((c) => c.id === id)) {
+        const error = `Class "${name}" already exists.`;
+        showToast(error, 'error');
+        return { ok: false, error };
+      }
+
+      const teacherAcc = input.teacherUid
+        ? portalAccounts.find((a) => a.roleType === 'teacher' && (a.uid === input.teacherUid || a.id === input.teacherUid))
+        : undefined;
+      const teacherUid = teacherAcc?.uid || input.teacherUid || '';
+      const teacherName = teacherAcc?.fullName || '';
+      const capacity = typeof input.capacity === 'number' && !isNaN(input.capacity) && input.capacity >= 0 ? Math.min(500, Math.round(input.capacity)) : 0;
+      const room = (input.room || '').trim().slice(0, 40);
+
+      try {
+        await trackSave(async () => {
+          await setDoc(doc(db, 'classes', id), {
+            id,
+            name: name.slice(0, 64),
+            levelType: input.levelType,
+            gradeName: gradeName.slice(0, 48),
+            section: section.slice(0, 16),
+            shift: input.shift,
+            teacherUid: teacherUid.slice(0, 128),
+            teacherName: teacherName.slice(0, 120),
+            capacity,
+            room,
+            archived: false,
+            deleted: false,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+
+          // Enforce one teacher per class if a teacher was assigned
+          if (teacherUid) {
+            for (const other of classes) {
+              if (other.teacherUid === teacherUid && other.id !== id) {
+                await updateDoc(doc(db, 'classes', other.id), {
+                  teacherUid: '',
+                  teacherName: '',
+                  updatedAt: serverTimestamp(),
+                });
+              }
+            }
+            await updateDoc(doc(db, 'users', teacherUid), {
+              classId: id,
+              subLabel: name.slice(0, 120),
+              updatedAt: serverTimestamp(),
+            });
+            await updateDoc(doc(db, 'portalAccounts', teacherUid), {
+              classId: id,
+              subLabel: name.slice(0, 120),
+              updatedAt: serverTimestamp(),
+            });
+          }
+        });
+
+        const newClass: ClassRoom = {
+          id,
+          name,
+          levelType: input.levelType,
+          gradeName,
+          section,
+          shift: input.shift,
+          teacherUid: teacherUid || undefined,
+          teacherName: teacherName || undefined,
+          capacity: capacity || undefined,
+          room: room || undefined,
+          archived: false,
+        };
+        addAuditLog(`Created class ${name} (${input.shift})`, 'Classes');
+        showToast(`Class ${name} saved to Firestore.`);
+        return { ok: true, data: newClass };
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : 'Failed to create class in Firestore.';
+        showToast(msg, 'error');
+        return { ok: false, error: msg };
+      }
+    },
+    [addAuditLog, classes, firebaseUser, portalAccounts, showToast, trackSave, userProfile]
+  );
+
+  const assignTeacherToClass = useCallback(
+    async (classId: string, teacherUid: string): Promise<ActionResult> => {
+      if (!firebaseUser || userProfile?.role !== 'admin') {
+        const error = 'Only the Admin can assign teachers to classes.';
+        showToast(error, 'error');
+        return { ok: false, error };
+      }
+      const cls = classes.find((c) => c.id === classId);
+      if (!cls) {
+        return { ok: false, error: 'Selected class does not exist.' };
+      }
+      const teacherAcc = teacherUid
+        ? portalAccounts.find((a) => a.roleType === 'teacher' && (a.uid === teacherUid || a.id === teacherUid))
+        : undefined;
+      const nextUid = teacherAcc?.uid || teacherUid || '';
+      const nextName = teacherAcc?.fullName || '';
+
+      try {
+        await trackSave(async () => {
+          if (nextUid) {
+            for (const other of classes) {
+              if (other.teacherUid === nextUid && other.id !== classId) {
+                await updateDoc(doc(db, 'classes', other.id), {
+                  teacherUid: '',
+                  teacherName: '',
+                  updatedAt: serverTimestamp(),
+                });
+              }
+            }
+          }
+
+          await updateDoc(doc(db, 'classes', classId), {
+            teacherUid: nextUid.slice(0, 128),
+            teacherName: nextName.slice(0, 120),
+            updatedAt: serverTimestamp(),
+          });
+
+          if (nextUid) {
+            await updateDoc(doc(db, 'users', nextUid), {
+              classId,
+              subLabel: cls.name.slice(0, 120),
+              updatedAt: serverTimestamp(),
+            });
+            await updateDoc(doc(db, 'portalAccounts', nextUid), {
+              classId,
+              subLabel: cls.name.slice(0, 120),
+              updatedAt: serverTimestamp(),
+            });
+          }
+        });
+
+        addAuditLog(
+          nextUid ? `Assigned ${nextName} as responsible teacher for ${cls.name}` : `Removed responsible teacher from ${cls.name}`,
+          'Classes'
+        );
+        showToast(nextUid ? `${nextName} assigned to ${cls.name}.` : `Responsible teacher cleared for ${cls.name}.`);
+        return { ok: true };
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : 'Failed to assign teacher in Firestore.';
+        showToast(msg, 'error');
+        return { ok: false, error: msg };
+      }
+    },
+    [addAuditLog, classes, firebaseUser, portalAccounts, showToast, trackSave, userProfile]
+  );
+
+  const updateClass = useCallback(
+    async (classId: string, patch: Partial<CreateClassInput>): Promise<ActionResult<ClassRoom>> => {
+      if (!firebaseUser || userProfile?.role !== 'admin') {
+        const error = 'Only the Admin can edit classes.';
+        showToast(error, 'error');
+        return { ok: false, error };
+      }
+      const existingCls = classes.find((c) => c.id === classId);
+      if (!existingCls) {
+        return { ok: false, error: 'Class not found.' };
+      }
+      const nextLevelType = patch.levelType ?? existingCls.levelType;
+      const nextGradeName = (patch.gradeName ?? existingCls.gradeName).trim();
+      const nextSection = (patch.section ?? existingCls.section).trim().toUpperCase();
+      const nextName = buildClassName(nextGradeName, nextSection);
+      const nextShift = patch.shift ?? existingCls.shift;
+      const nextCapacity =
+        patch.capacity !== undefined
+          ? Math.max(0, Math.min(500, Math.round(Number(patch.capacity) || 0)))
+          : existingCls.capacity ?? 0;
+      const nextRoom = (patch.room !== undefined ? patch.room : existingCls.room || '').trim().slice(0, 40);
+
+      try {
+        await trackSave(() =>
+          updateDoc(doc(db, 'classes', classId), {
+            name: nextName.slice(0, 64),
+            levelType: nextLevelType,
+            gradeName: nextGradeName.slice(0, 48),
+            section: nextSection.slice(0, 16),
+            shift: nextShift,
+            capacity: nextCapacity,
+            room: nextRoom,
+            updatedAt: serverTimestamp(),
+          })
+        );
+
+        const updated: ClassRoom = {
+          ...existingCls,
+          name: nextName,
+          levelType: nextLevelType,
+          gradeName: nextGradeName,
+          section: nextSection,
+          shift: nextShift,
+          capacity: nextCapacity || undefined,
+          room: nextRoom || undefined,
+        };
+
+        if (patch.teacherUid !== undefined && patch.teacherUid !== (existingCls.teacherUid || '')) {
+          const tRes = await assignTeacherToClass(classId, patch.teacherUid);
+          if (!tRes.ok) {
+            return { ok: false, error: tRes.error };
+          }
+        }
+
+        addAuditLog(`Updated class ${nextName}`, 'Classes');
+        showToast(`Class ${nextName} updated in Firestore.`);
+        return { ok: true, data: updated };
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : 'Failed to update class in Firestore.';
+        showToast(msg, 'error');
+        return { ok: false, error: msg };
+      }
+    },
+    [addAuditLog, assignTeacherToClass, classes, firebaseUser, showToast, trackSave, userProfile]
+  );
+
+  const archiveClass = useCallback(
+    async (classId: string, archived: boolean): Promise<ActionResult> => {
+      if (!firebaseUser || userProfile?.role !== 'admin') {
+        const error = 'Only the Admin can archive or restore classes.';
+        showToast(error, 'error');
+        return { ok: false, error };
+      }
+      const cls = classes.find((c) => c.id === classId);
+      if (!cls) return { ok: false, error: 'Class not found.' };
+      try {
+        await trackSave(() =>
+          updateDoc(doc(db, 'classes', classId), {
+            archived,
+            updatedAt: serverTimestamp(),
+          })
+        );
+        addAuditLog(`${archived ? 'Archived' : 'Restored'} class ${cls.name}`, 'Classes');
+        showToast(`Class ${cls.name} ${archived ? 'archived' : 'restored'}.`);
+        return { ok: true };
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : 'Failed to update class status in Firestore.';
+        showToast(msg, 'error');
+        return { ok: false, error: msg };
+      }
+    },
+    [addAuditLog, classes, firebaseUser, showToast, userProfile]
+  );
+
+  // ------------------------------------------------------------------
   // 3. Admin Account Creation via Secondary Firebase App (Admin stays signed in!)
   // ------------------------------------------------------------------
   const createPortalAccount = useCallback(
@@ -1729,6 +2376,9 @@ export function ErpProvider({ children }: { children: React.ReactNode }) {
       if (password.length < 6) {
         return { ok: false, error: 'Password must be at least 6 characters.' };
       }
+      if (!input.fullName.trim()) {
+        return { ok: false, error: 'Full name is required before creating an account.' };
+      }
       if (input.roleType === 'teacher' && !input.classId) {
         return { ok: false, error: 'Every teacher must be assigned to exactly one class.' };
       }
@@ -1736,21 +2386,86 @@ export function ErpProvider({ children }: { children: React.ReactNode }) {
         return { ok: false, error: 'Every student account must be linked to a class.' };
       }
 
+      const existingUsernames = new Set(portalAccounts.map((a) => a.username));
+      const triedUsernames = new Set<string>([username]);
+      const pickNextUniqueUsername = () => {
+        for (let i = 0; i < 40; i++) {
+          const candidate = generateSixDigits();
+          if (!existingUsernames.has(candidate) && !triedUsernames.has(candidate)) {
+            triedUsernames.add(candidate);
+            return candidate;
+          }
+        }
+        const fallback = generateSixDigits();
+        triedUsernames.add(fallback);
+        return fallback;
+      };
+
+      const maxRetries = 2;
+      let activeUsername = username;
+      let newUid = '';
+      let email = usernameToEmail(activeUsername);
+      let secondaryAuth: Awaited<ReturnType<typeof getSecondaryAuth>> | null = null;
+
       try {
-        const secondaryAuth = await getSecondaryAuth();
-        const email = usernameToEmail(username);
-        const cred = await createUserWithEmailAndPassword(secondaryAuth, email, password);
-        const newUid = cred.user.uid;
-        // Immediately sign out secondary app so Admin stays signed in on primary auth
-        await signOut(secondaryAuth);
+        secondaryAuth = await getSecondaryAuth();
+        for (let attempt = 0; attempt <= maxRetries; attempt++) {
+          email = usernameToEmail(activeUsername);
+          try {
+            const cred = await createUserWithEmailAndPassword(secondaryAuth, email, password);
+            newUid = cred.user.uid;
+            break;
+          } catch (authError) {
+            const code = getFirebaseErrorCode(authError);
+            const msg = authError instanceof Error ? authError.message : String(authError);
+            const isEmailTaken =
+              code === 'auth/email-already-in-use' || msg.includes('email-already-in-use');
 
-        const resolvedStudentId =
-          input.roleType === 'student' ? cleanId(input.studentId || `stu_${newUid.slice(0, 12)}`) : '';
+            console.error('[Fatuga Account Creation Auth Error]', {
+              attempt: attempt + 1,
+              maxAttempts: maxRetries + 1,
+              email,
+              code,
+              error: authError,
+            });
 
-        // 1. Write role profile at /users/{newUid} using Admin's primary session
+            if (isEmailTaken && attempt < maxRetries) {
+              const delayMs = (attempt + 1) * 800;
+              await sleepMs(delayMs);
+              activeUsername = pickNextUniqueUsername();
+              continue;
+            }
+            const exactAuthError = formatExactFirebaseError(
+              authError,
+              `Auth createUserWithEmailAndPassword failed for ${email}`
+            );
+            showToast(exactAuthError, 'error');
+            return { ok: false, error: exactAuthError };
+          }
+        }
+      } finally {
+        if (secondaryAuth) {
+          await signOut(secondaryAuth).catch((signOutErr) => {
+            console.warn('[Fatuga Secondary Auth Sign-Out Warning]', signOutErr);
+          });
+        }
+      }
+
+      if (!newUid) {
+        const error = 'Auth createUserWithEmailAndPassword returned no user UID.';
+        console.error('[Fatuga Account Creation Error]', error);
+        showToast(error, 'error');
+        return { ok: false, error };
+      }
+
+      const resolvedStudentId =
+        input.roleType === 'student' ? cleanId(input.studentId || `stu_${newUid.slice(0, 12)}`) : '';
+
+      // 1. Write role profile at /users/{newUid} using Admin's primary session
+      try {
         await setDoc(doc(db, 'users', newUid), {
           uid: newUid,
-          username,
+          username: activeUsername,
           displayName: input.fullName.trim().slice(0, 120),
           email,
           role: input.roleType,
@@ -1763,23 +2478,39 @@ export function ErpProvider({ children }: { children: React.ReactNode }) {
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
+      } catch (profileErr) {
+        const code = getFirebaseErrorCode(profileErr);
+        console.error('[Fatuga Account Creation Firestore /users Write Error]', {
+          newUid,
+          username: activeUsername,
+          code,
+          error: profileErr,
+        });
+        const exact = formatExactFirebaseError(
+          profileErr,
+          `Auth user ${email} (uid: ${newUid}) was created, but Firestore /users/${newUid} write failed`
+        );
+        showToast(exact, 'error');
+        return { ok: false, error: exact };
+      }
 
-        // 2. Write admin-only directory/card entry at /portalAccounts/{newUid}
-        const account: PortalAccount = {
-          id: newUid,
-          uid: newUid,
-          personId: resolvedStudentId || `stf_${newUid.slice(0, 8)}`,
-          fullName: input.fullName.trim(),
-          roleType: input.roleType,
-          subLabel: input.subLabel,
-          classId: input.roleType === 'finance' ? '' : input.classId || '',
-          studentId: resolvedStudentId,
-          username,
-          password,
-          status: 'Active',
-          lastLogin: 'Never',
-        };
+      // 2. Write admin-only directory/card entry at /portalAccounts/{newUid}
+      const account: PortalAccount = {
+        id: newUid,
+        uid: newUid,
+        personId: resolvedStudentId || `stf_${newUid.slice(0, 8)}`,
+        fullName: input.fullName.trim(),
+        roleType: input.roleType,
+        subLabel: input.subLabel,
+        classId: input.roleType === 'finance' ? '' : input.classId || '',
+        studentId: resolvedStudentId,
+        username: activeUsername,
+        password,
+        status: 'Active',
+        lastLogin: 'Never',
+      };
 
+      try {
         await setDoc(doc(db, 'portalAccounts', newUid), {
           uid: newUid,
           personId: account.personId,
@@ -1788,32 +2519,67 @@ export function ErpProvider({ children }: { children: React.ReactNode }) {
           subLabel: account.subLabel.slice(0, 120),
           classId: account.classId || '',
           studentId: account.studentId || '',
-          username,
+          username: activeUsername,
           password,
           status: 'Active',
           lastLogin: 'Never',
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
-
-        setPortalAccounts((prev) => [account, ...prev]);
-        addAuditLog(`Created ${input.roleType} account for ${account.fullName} (${username})`, 'Accounts & Logins');
-        showToast(`Created real login for ${account.fullName} (${username}@fatuga.app). You remain signed in as Admin.`);
-        return { ok: true, account };
-      } catch (error) {
-        const msg = error instanceof Error ? error.message : 'Failed to create Firebase Auth account.';
-        let friendly = msg;
-        if (msg.includes('operation-not-allowed')) {
-          friendly =
-            'Enable Email/Password sign-in in Firebase Console (Authentication → Sign-in method) to create real logins.';
-        } else if (msg.includes('email-already-in-use')) {
-          friendly = `Username ${username} is already registered. Generate a different 6-digit username.`;
-        }
-        showToast(friendly, 'error');
-        return { ok: false, error: friendly };
+      } catch (portalErr) {
+        const code = getFirebaseErrorCode(portalErr);
+        console.error('[Fatuga Account Creation Firestore /portalAccounts Write Error]', {
+          newUid,
+          username: activeUsername,
+          code,
+          error: portalErr,
+        });
+        const exact = formatExactFirebaseError(
+          portalErr,
+          `Auth user ${email} and /users/${newUid} were created, but Firestore /portalAccounts/${newUid} write failed`
+        );
+        showToast(exact, 'error');
+        return { ok: false, error: exact };
       }
+
+      if (input.roleType === 'teacher' && input.classId) {
+        const targetCls = classes.find((c) => c.id === input.classId);
+        if (targetCls) {
+          try {
+            await updateDoc(doc(db, 'classes', targetCls.id), {
+              teacherUid: newUid,
+              teacherName: account.fullName.slice(0, 120),
+              updatedAt: serverTimestamp(),
+            });
+            setClasses((prev) =>
+              prev.map((c) =>
+                c.id === targetCls.id ? { ...c, teacherUid: newUid, teacherName: account.fullName } : c
+              )
+            );
+          } catch (classErr) {
+            const code = getFirebaseErrorCode(classErr);
+            console.error('[Fatuga Class Teacher Assignment Error]', {
+              classId: targetCls.id,
+              newUid,
+              code,
+              error: classErr,
+            });
+            showToast(
+              formatExactFirebaseError(classErr, `Account created, but assigning teacher to class ${targetCls.name} failed`),
+              'warning'
+            );
+          }
+        }
+      }
+
+      setPortalAccounts((prev) => [account, ...prev]);
+      addAuditLog(`Created ${input.roleType} account for ${account.fullName} (${activeUsername})`, 'Accounts & Logins');
+      const retryNote =
+        activeUsername !== username ? ` (requested ${username} was taken; assigned ${activeUsername})` : '';
+      showToast(`Account created for ${account.fullName} (${activeUsername})${retryNote}.`);
+      return { ok: true, account };
     },
-    [addAuditLog, showToast, userProfile]
+    [addAuditLog, classes, portalAccounts, showToast, userProfile]
   );
 
   const togglePortalAccountStatus = useCallback(
@@ -1844,69 +2610,983 @@ export function ErpProvider({ children }: { children: React.ReactNode }) {
   const assignPortalAccountClass = useCallback(
     async (acc: PortalAccount, classId: string) => {
       if (userProfile?.role !== 'admin') return;
-      const clsName = SCHOOL_CLASS_OPTIONS.find((c) => c.id === classId)?.name || classId;
-      setPortalAccounts((prev) =>
-        prev.map((a) => (a.id === acc.id ? { ...a, classId, subLabel: clsName } : a))
-      );
-      if (acc.uid && firebaseUser) {
-        try {
-          await updateDoc(doc(db, 'users', acc.uid), {
-            classId,
-            subLabel: clsName,
-            updatedAt: serverTimestamp(),
-          });
-          await updateDoc(doc(db, 'portalAccounts', acc.uid), {
-            classId,
-            subLabel: clsName,
-            updatedAt: serverTimestamp(),
-          });
-        } catch (err) {
-          showToast(err instanceof Error ? err.message : 'Failed to assign class in Firestore.', 'error');
+      if (acc.roleType === 'teacher' && (acc.uid || acc.id)) {
+        await assignTeacherToClass(classId, acc.uid || acc.id);
+        return;
+      }
+      const clsName = classes.find((c) => c.id === classId)?.name || classId;
+      if (!acc.uid || !firebaseUser) return;
+      try {
+        await updateDoc(doc(db, 'users', acc.uid), {
+          classId,
+          subLabel: clsName,
+          updatedAt: serverTimestamp(),
+        });
+        await updateDoc(doc(db, 'portalAccounts', acc.uid), {
+          classId,
+          subLabel: clsName,
+          updatedAt: serverTimestamp(),
+        });
+        setPortalAccounts((prev) =>
+          prev.map((a) => (a.id === acc.id ? { ...a, classId, subLabel: clsName } : a))
+        );
+        addAuditLog(`Assigned ${acc.fullName} to ${clsName}`, 'Accounts & Logins');
+        showToast(`${acc.fullName} assigned exclusively to ${clsName}.`);
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Failed to assign class in Firestore.', 'error');
+      }
+    },
+    [addAuditLog, assignTeacherToClass, classes, firebaseUser, showToast, userProfile]
+  );
+
+  // ------------------------------------------------------------------
+  // 3B. Student Registration (Single & Bulk), Edit, Transfer, Withdraw
+  // ------------------------------------------------------------------
+  const generateUniqueStudentCode = useCallback(
+    (extraCount = 0) => {
+      let maxNum = 400;
+      for (const s of students) {
+        const match = s.studentCode.match(/(\d+)$/);
+        if (match) {
+          const n = parseInt(match[1], 10);
+          if (!isNaN(n) && n > maxNum) maxNum = n;
         }
       }
-      addAuditLog(`Assigned ${acc.fullName} to ${clsName}`, 'Accounts & Logins');
-      showToast(`${acc.fullName} assigned exclusively to ${clsName}.`);
+      const next = maxNum + 1 + extraCount;
+      return `FTG-2026-${String(next).padStart(4, '0')}`;
     },
-    [addAuditLog, firebaseUser, showToast, userProfile]
+    [students]
+  );
+
+  const generateUniqueUsername = useCallback(
+    (reserved: Set<string>) => {
+      const existing = new Set(portalAccounts.map((a) => a.username));
+      for (let i = 0; i < 40; i++) {
+        const candidate = generateSixDigits();
+        if (!existing.has(candidate) && !reserved.has(candidate)) {
+          reserved.add(candidate);
+          return candidate;
+        }
+      }
+      return generateSixDigits();
+    },
+    [portalAccounts]
+  );
+
+  const registerStudent = useCallback(
+    async (input: RegisterStudentInput): Promise<RegisterStudentResult> => {
+      if (!firebaseUser || !userProfile || (userProfile.role !== 'admin' && userProfile.role !== 'teacher')) {
+        const error = 'Only Admin or a class Teacher can register students.';
+        showToast(error, 'error');
+        return { ok: false, error };
+      }
+      const fullName = input.fullName.trim();
+      if (!fullName) {
+        return { ok: false, error: 'Student full name is required.' };
+      }
+
+      const targetClassId = userProfile.role === 'teacher' ? userProfile.classId || '' : input.classId;
+      const cls = classes.find((c) => c.id === targetClassId && !c.archived);
+      if (!cls) {
+        const error = 'Please create and select an active class before registering a student.';
+        showToast(error, 'error');
+        return { ok: false, error };
+      }
+
+      const todayLabel = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+      const studentId = cleanId(`stu_${Date.now()}_${Math.floor(100 + Math.random() * 900)}`);
+      const studentCode = generateUniqueStudentCode();
+
+      const student: StudentRecord = {
+        id: studentId,
+        studentCode,
+        fullName: fullName.slice(0, 120),
+        classId: cls.id,
+        grade: cls.name,
+        sheetId: `sheet-${cls.id}`,
+        shift: cls.shift,
+        status: 'Active',
+        gender: input.gender,
+        dob: input.dob.trim(),
+        guardianName: input.guardianName.trim(),
+        guardianPhone: input.guardianPhone.trim(),
+        guardianRelation: (input.guardianRelation || 'Parent / Guardian').trim(),
+        address: input.address.trim(),
+        previousSchool: (input.previousSchool || '').trim() || undefined,
+        avatarUrl: input.avatarUrl || undefined,
+        feeBalance: 0,
+        attendancePct: 100,
+        averageScore: 0,
+        customFields: {},
+        documents: [],
+        history: [
+          {
+            date: todayLabel,
+            event: `Registered into ${cls.name} (${cls.shift}) · ID ${studentCode}`,
+            by: userProfile.displayName,
+          },
+        ],
+      };
+
+      const attRecord: AttendanceRecord = {
+        studentId,
+        studentCode,
+        fullName: student.fullName,
+        classId: cls.id,
+        grade: cls.name,
+        marks: {},
+        meta: {},
+      };
+
+      try {
+        // 1. Confirm student doc saved in Firestore FIRST
+        await setDoc(doc(db, 'students', studentId), {
+          studentId,
+          studentCode: student.studentCode.slice(0, 32),
+          fullName: student.fullName.slice(0, 120),
+          classId: cls.id,
+          grade: cls.name.slice(0, 40),
+          sheetId: student.sheetId.slice(0, 64),
+          shift: cls.shift,
+          status: 'Active',
+          gender: student.gender,
+          dob: student.dob.slice(0, 32),
+          guardianName: student.guardianName.slice(0, 120),
+          guardianPhone: student.guardianPhone.slice(0, 40),
+          guardianRelation: student.guardianRelation.slice(0, 40),
+          address: student.address.slice(0, 240),
+          previousSchool: (student.previousSchool || '').slice(0, 160),
+          avatarUrl: (student.avatarUrl || '').slice(0, 220000),
+          attendancePct: 100,
+          averageScore: 0,
+          customFields: {},
+          history: student.history,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+
+        // 2. Immediately create attendance row in Firestore so student appears in Attendance right away
+        await setDoc(doc(db, 'attendance', studentId), {
+          recordId: studentId,
+          studentId,
+          studentCode: student.studentCode.slice(0, 32),
+          fullName: student.fullName.slice(0, 120),
+          classId: cls.id,
+          grade: cls.name.slice(0, 40),
+          marks: {},
+          meta: {},
+          updatedBy: firebaseUser.uid,
+          updatedAt: serverTimestamp(),
+        });
+
+        // 3. Append student row into all existing gradeSheets for this class
+        const matchingSheets = gradebookSheets.filter(
+          (sh) =>
+            (sh.classId || toClassId(sh.className)) === cls.id &&
+            (userProfile.role === 'admin' || sh.stage === 'Draft' || sh.stage === 'Review')
+        );
+        const updatedSheets: GradebookSheet[] = [];
+        for (const sh of matchingSheets) {
+          if (!sh.rows.some((r) => r.studentId === studentId)) {
+            const nextSheet: GradebookSheet = {
+              ...sh,
+              rows: [
+                ...sh.rows,
+                { studentId, studentCode, fullName: student.fullName, scores: {} },
+              ],
+            };
+            await saveGradeSheetToCloud(nextSheet);
+            updatedSheets.push(nextSheet);
+          }
+        }
+
+        // 4. Update local state ONLY after Firestore writes succeed
+        setStudents((prev) => [student, ...prev]);
+        setAttendanceRecords((prev) => (prev.some((a) => a.studentId === studentId) ? prev : [...prev, attRecord]));
+        if (updatedSheets.length > 0) {
+          const map = new Map(updatedSheets.map((s) => [s.id, s]));
+          setGradebookSheets((prev) => prev.map((sh) => map.get(sh.id) || sh));
+        }
+
+        // 5. Admin-only: create isolated fee record (zero fake debt) & auto-create 6-digit login
+        let createdAccount: PortalAccount | undefined;
+        let loginError: string | undefined;
+
+        if (userProfile.role === 'admin') {
+          const feeId = cleanId(`fee_${studentId}`);
+          const newFee: FeeLedgerItem = {
+            id: feeId,
+            studentId,
+            studentCode,
+            studentName: student.fullName,
+            classId: cls.id,
+            grade: cls.name,
+            planLabel: `${cls.name} — No fee plan yet`,
+            totalFee: 0,
+            discount: 0,
+            fine: 0,
+            paidAmount: 0,
+            dueAmount: 0,
+            lastMethod: '—',
+            status: 'Paid',
+          };
+          await setDoc(doc(db, 'feeRecords', feeId), {
+            ...newFee,
+            id: feeId,
+            studentId,
+            studentCode: newFee.studentCode.slice(0, 32),
+            studentName: newFee.studentName.slice(0, 120),
+            classId: cls.id,
+            grade: cls.name.slice(0, 40),
+            planLabel: newFee.planLabel.slice(0, 120),
+            updatedAt: serverTimestamp(),
+          }).catch(() => {});
+          setFeeLedger((prev) => [newFee, ...prev]);
+
+          if (input.createLogin !== false) {
+            const username = generateUniqueUsername(new Set());
+            const password = generateSixDigits();
+            const loginRes = await createPortalAccount({
+              fullName: student.fullName,
+              roleType: 'student',
+              username,
+              password,
+              classId: cls.id,
+              studentId,
+              subLabel: cls.name,
+            });
+            if (loginRes.ok && loginRes.account) {
+              createdAccount = loginRes.account;
+            } else {
+              loginError = loginRes.error || 'Could not create student Auth login automatically.';
+            }
+          }
+        }
+
+        addAuditLog(`Registered student ${student.fullName} (${studentCode}) in ${cls.name}`, 'Students');
+        if (!loginError) {
+          showToast(`Registered ${student.fullName} (${studentCode}) in ${cls.name}.`);
+        }
+        return { ok: true, student, account: createdAccount, loginError };
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : 'Failed to save student in Firestore.';
+        showToast(msg, 'error');
+        return { ok: false, error: msg };
+      }
+    },
+    [
+      addAuditLog,
+      classes,
+      createPortalAccount,
+      firebaseUser,
+      generateUniqueStudentCode,
+      generateUniqueUsername,
+      gradebookSheets,
+      saveGradeSheetToCloud,
+      showToast,
+      userProfile,
+    ]
+  );
+
+  const bulkRegisterStudents = useCallback(
+    async (classId: string, rawLines: string[]): Promise<BulkRegisterResult> => {
+      if (!firebaseUser || !userProfile || (userProfile.role !== 'admin' && userProfile.role !== 'teacher')) {
+        return {
+          ok: false,
+          error: 'Only Admin or a class Teacher can register students.',
+          createdStudents: [],
+          createdAccounts: [],
+          errors: [],
+          loginWarnings: [],
+        };
+      }
+      const names = rawLines
+        .map((line) => line.replace(/^\s*(?:\d+[.)\-:]|[-*•])\s*/, '').trim())
+        .filter((line) => line.length >= 2);
+      if (names.length === 0) {
+        return {
+          ok: false,
+          error: 'Paste at least one student name (one name per line).',
+          createdStudents: [],
+          createdAccounts: [],
+          errors: [],
+          loginWarnings: [],
+        };
+      }
+      const targetClassId = userProfile.role === 'teacher' ? userProfile.classId || '' : classId;
+      const cls = classes.find((c) => c.id === targetClassId && !c.archived);
+      if (!cls) {
+        return {
+          ok: false,
+          error: 'Please select an active class first.',
+          createdStudents: [],
+          createdAccounts: [],
+          errors: [],
+          loginWarnings: [],
+        };
+      }
+
+      const createdStudents: StudentRecord[] = [];
+      const createdAccounts: PortalAccount[] = [];
+      const errors: { name: string; error: string }[] = [];
+      const loginWarnings: { name: string; error: string }[] = [];
+      const reservedUsernames = new Set<string>();
+      const todayLabel = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+      const sheetsToSync = new Map<string, GradebookSheet>(
+        gradebookSheets
+          .filter(
+            (sh) =>
+              (sh.classId || toClassId(sh.className)) === cls.id &&
+              (userProfile.role === 'admin' || sh.stage === 'Draft' || sh.stage === 'Review')
+          )
+          .map((sh) => [sh.id, { ...sh, rows: [...sh.rows] }])
+      );
+
+      for (let i = 0; i < names.length; i++) {
+        const fullName = names[i];
+        const studentId = cleanId(`stu_${Date.now()}_${i}_${Math.floor(100 + Math.random() * 900)}`);
+        const studentCode = generateUniqueStudentCode(i);
+        const student: StudentRecord = {
+          id: studentId,
+          studentCode,
+          fullName: fullName.slice(0, 120),
+          classId: cls.id,
+          grade: cls.name,
+          sheetId: `sheet-${cls.id}`,
+          shift: cls.shift,
+          status: 'Active',
+          gender: 'Female',
+          dob: '',
+          guardianName: '',
+          guardianPhone: '',
+          guardianRelation: 'Parent / Guardian',
+          address: '',
+          feeBalance: 0,
+          attendancePct: 100,
+          averageScore: 0,
+          customFields: {},
+          documents: [],
+          history: [
+            {
+              date: todayLabel,
+              event: `Bulk registered into ${cls.name} (${cls.shift}) · ID ${studentCode}`,
+              by: userProfile.displayName,
+            },
+          ],
+        };
+
+        try {
+          await setDoc(doc(db, 'students', studentId), {
+            studentId,
+            studentCode: studentCode.slice(0, 32),
+            fullName: student.fullName.slice(0, 120),
+            classId: cls.id,
+            grade: cls.name.slice(0, 40),
+            sheetId: student.sheetId.slice(0, 64),
+            shift: cls.shift,
+            status: 'Active',
+            gender: 'Female',
+            dob: '',
+            guardianName: '',
+            guardianPhone: '',
+            guardianRelation: 'Parent / Guardian',
+            address: '',
+            previousSchool: '',
+            avatarUrl: '',
+            attendancePct: 100,
+            averageScore: 0,
+            customFields: {},
+            history: student.history,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+
+          await setDoc(doc(db, 'attendance', studentId), {
+            recordId: studentId,
+            studentId,
+            studentCode: studentCode.slice(0, 32),
+            fullName: student.fullName.slice(0, 120),
+            classId: cls.id,
+            grade: cls.name.slice(0, 40),
+            marks: {},
+            meta: {},
+            updatedBy: firebaseUser.uid,
+            updatedAt: serverTimestamp(),
+          });
+
+          sheetsToSync.forEach((sh) => {
+            if (!sh.rows.some((r) => r.studentId === studentId)) {
+              sh.rows.push({ studentId, studentCode, fullName: student.fullName, scores: {} });
+            }
+          });
+
+          createdStudents.push(student);
+
+          if (userProfile.role === 'admin') {
+            const feeId = cleanId(`fee_${studentId}`);
+            const newFee: FeeLedgerItem = {
+              id: feeId,
+              studentId,
+              studentCode,
+              studentName: student.fullName,
+              classId: cls.id,
+              grade: cls.name,
+              planLabel: `${cls.name} — No fee plan yet`,
+              totalFee: 0,
+              discount: 0,
+              fine: 0,
+              paidAmount: 0,
+              dueAmount: 0,
+              lastMethod: '—',
+              status: 'Paid',
+            };
+            await setDoc(doc(db, 'feeRecords', feeId), {
+              ...newFee,
+              updatedAt: serverTimestamp(),
+            }).catch(() => {});
+            setFeeLedger((prev) => [newFee, ...prev]);
+
+            const username = generateUniqueUsername(reservedUsernames);
+            const password = generateSixDigits();
+            const loginRes = await createPortalAccount({
+              fullName: student.fullName,
+              roleType: 'student',
+              username,
+              password,
+              classId: cls.id,
+              studentId,
+              subLabel: cls.name,
+            });
+            if (loginRes.ok && loginRes.account) {
+              createdAccounts.push(loginRes.account);
+            } else {
+              loginWarnings.push({
+                name: fullName,
+                error: loginRes.error || 'Auth login could not be created.',
+              });
+            }
+          }
+        } catch (err) {
+          errors.push({
+            name: fullName,
+            error: err instanceof Error ? err.message : 'Firestore write failed.',
+          });
+        }
+      }
+
+      if (createdStudents.length > 0) {
+        for (const sh of sheetsToSync.values()) {
+          await saveGradeSheetToCloud(sh).catch(() => {});
+        }
+        setStudents((prev) => [...createdStudents, ...prev]);
+        setAttendanceRecords((prev) => [
+          ...prev,
+          ...createdStudents.map((s) => ({
+            studentId: s.id,
+            studentCode: s.studentCode,
+            fullName: s.fullName,
+            classId: cls.id,
+            grade: cls.name,
+            marks: {},
+            meta: {},
+          })),
+        ]);
+        if (sheetsToSync.size > 0) {
+          setGradebookSheets((prev) => prev.map((sh) => sheetsToSync.get(sh.id) || sh));
+        }
+        addAuditLog(`Bulk registered ${createdStudents.length} students into ${cls.name}`, 'Students');
+        showToast(`Saved ${createdStudents.length} student(s) to ${cls.name}.`);
+      }
+
+      return {
+        ok: createdStudents.length > 0,
+        error: createdStudents.length === 0 ? errors[0]?.error || 'No students were saved.' : undefined,
+        createdStudents,
+        createdAccounts,
+        errors,
+        loginWarnings,
+      };
+    },
+    [
+      addAuditLog,
+      classes,
+      createPortalAccount,
+      firebaseUser,
+      generateUniqueStudentCode,
+      generateUniqueUsername,
+      gradebookSheets,
+      saveGradeSheetToCloud,
+      showToast,
+      userProfile,
+    ]
+  );
+
+  const editStudent = useCallback(
+    async (
+      studentId: string,
+      patch: Partial<
+        Pick<
+          StudentRecord,
+          | 'fullName'
+          | 'gender'
+          | 'dob'
+          | 'guardianName'
+          | 'guardianPhone'
+          | 'guardianRelation'
+          | 'address'
+          | 'previousSchool'
+          | 'avatarUrl'
+          | 'status'
+        >
+      >
+    ): Promise<ActionResult<StudentRecord>> => {
+      if (!firebaseUser || !userProfile || (userProfile.role !== 'admin' && userProfile.role !== 'teacher')) {
+        const error = 'You do not have permission to edit student records.';
+        showToast(error, 'error');
+        return { ok: false, error };
+      }
+      const existingStu = students.find((s) => s.id === studentId);
+      if (!existingStu) return { ok: false, error: 'Student not found.' };
+      if (userProfile.role === 'teacher' && existingStu.classId !== userProfile.classId) {
+        const error = 'Teachers can only edit students in their own assigned class.';
+        showToast(error, 'error');
+        return { ok: false, error };
+      }
+
+      const todayLabel = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+      const nextHistory = [
+        { date: todayLabel, event: 'Updated student registration profile', by: userProfile.displayName },
+        ...(existingStu.history || []),
+      ];
+      const updated: StudentRecord = {
+        ...existingStu,
+        ...patch,
+        fullName: (patch.fullName ?? existingStu.fullName).trim().slice(0, 120),
+        history: nextHistory,
+      };
+
+      try {
+        await updateDoc(doc(db, 'students', cleanId(studentId)), {
+          fullName: updated.fullName,
+          gender: updated.gender,
+          dob: (updated.dob || '').slice(0, 32),
+          guardianName: (updated.guardianName || '').slice(0, 120),
+          guardianPhone: (updated.guardianPhone || '').slice(0, 40),
+          guardianRelation: (updated.guardianRelation || 'Parent / Guardian').slice(0, 40),
+          address: (updated.address || '').slice(0, 240),
+          previousSchool: (updated.previousSchool || '').slice(0, 160),
+          avatarUrl: (updated.avatarUrl || '').slice(0, 220000),
+          status: updated.status,
+          history: nextHistory,
+          updatedAt: serverTimestamp(),
+        });
+
+        setStudents((prev) => prev.map((s) => (s.id === studentId ? updated : s)));
+        if (patch.fullName) {
+          setAttendanceRecords((prev) =>
+            prev.map((a) => (a.studentId === studentId ? { ...a, fullName: updated.fullName } : a))
+          );
+        }
+        addAuditLog(`Edited student ${updated.fullName} (${updated.studentCode})`, 'Students');
+        showToast(`${updated.fullName} saved to Firestore.`);
+        return { ok: true, data: updated };
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : 'Failed to update student in Firestore.';
+        showToast(msg, 'error');
+        return { ok: false, error: msg };
+      }
+    },
+    [addAuditLog, firebaseUser, showToast, students, userProfile]
+  );
+
+  const transferStudent = useCallback(
+    async (studentId: string, targetClassId: string, note?: string): Promise<ActionResult<StudentRecord>> => {
+      if (!firebaseUser || userProfile?.role !== 'admin') {
+        const error = 'Only the Admin can transfer students between classes.';
+        showToast(error, 'error');
+        return { ok: false, error };
+      }
+      const existingStu = students.find((s) => s.id === studentId);
+      const targetCls = classes.find((c) => c.id === targetClassId && !c.archived);
+      if (!existingStu || !targetCls) {
+        return { ok: false, error: 'Student or destination class not found.' };
+      }
+      if (existingStu.classId === targetCls.id) {
+        return { ok: false, error: `${existingStu.fullName} is already in ${targetCls.name}.` };
+      }
+
+      const todayLabel = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+      const historyEntry = {
+        date: todayLabel,
+        event: `Transferred from ${existingStu.grade} to ${targetCls.name}${note?.trim() ? ` — ${note.trim()}` : ''}`,
+        by: userProfile.displayName,
+      };
+      const nextHistory = [historyEntry, ...(existingStu.history || [])];
+      const updated: StudentRecord = {
+        ...existingStu,
+        classId: targetCls.id,
+        grade: targetCls.name,
+        shift: targetCls.shift,
+        sheetId: `sheet-${targetCls.id}`,
+        status: 'Active',
+        history: nextHistory,
+      };
+
+      try {
+        await updateDoc(doc(db, 'students', cleanId(studentId)), {
+          classId: targetCls.id,
+          grade: targetCls.name.slice(0, 40),
+          shift: targetCls.shift,
+          sheetId: updated.sheetId.slice(0, 64),
+          status: 'Active',
+          history: nextHistory,
+          updatedAt: serverTimestamp(),
+        });
+
+        // Update attendance record classId
+        const existingAtt = attendanceRecords.find((a) => a.studentId === studentId);
+        await setDoc(doc(db, 'attendance', cleanId(studentId)), {
+          recordId: cleanId(studentId),
+          studentId: cleanId(studentId),
+          studentCode: updated.studentCode.slice(0, 32),
+          fullName: updated.fullName.slice(0, 120),
+          classId: targetCls.id,
+          grade: targetCls.name.slice(0, 40),
+          marks: existingAtt?.marks || {},
+          meta: existingAtt?.meta || {},
+          updatedBy: firebaseUser.uid,
+          updatedAt: serverTimestamp(),
+        });
+
+        // Add student row to destination class gradeSheets if any exist
+        const destSheets = gradebookSheets.filter(
+          (sh) => (sh.classId || toClassId(sh.className)) === targetCls.id
+        );
+        for (const sh of destSheets) {
+          if (!sh.rows.some((r) => r.studentId === studentId)) {
+            const nextSh = {
+              ...sh,
+              rows: [...sh.rows, { studentId, studentCode: updated.studentCode, fullName: updated.fullName, scores: {} }],
+            };
+            await saveGradeSheetToCloud(nextSh);
+            setGradebookSheets((prev) => prev.map((g) => (g.id === sh.id ? nextSh : g)));
+          }
+        }
+
+        // Sync linked portal account classId if it exists
+        const linkedAcc = portalAccounts.find((a) => a.roleType === 'student' && a.studentId === studentId);
+        if (linkedAcc?.uid) {
+          await updateDoc(doc(db, 'users', linkedAcc.uid), {
+            classId: targetCls.id,
+            subLabel: targetCls.name.slice(0, 120),
+            updatedAt: serverTimestamp(),
+          }).catch(() => {});
+          await updateDoc(doc(db, 'portalAccounts', linkedAcc.uid), {
+            classId: targetCls.id,
+            subLabel: targetCls.name.slice(0, 120),
+            updatedAt: serverTimestamp(),
+          }).catch(() => {});
+          setPortalAccounts((prev) =>
+            prev.map((a) => (a.uid === linkedAcc.uid ? { ...a, classId: targetCls.id, subLabel: targetCls.name } : a))
+          );
+        }
+
+        setStudents((prev) => prev.map((s) => (s.id === studentId ? updated : s)));
+        setAttendanceRecords((prev) => {
+          if (prev.some((a) => a.studentId === studentId)) {
+            return prev.map((a) =>
+              a.studentId === studentId ? { ...a, classId: targetCls.id, grade: targetCls.name } : a
+            );
+          }
+          return [
+            ...prev,
+            {
+              studentId,
+              studentCode: updated.studentCode,
+              fullName: updated.fullName,
+              classId: targetCls.id,
+              grade: targetCls.name,
+              marks: {},
+              meta: {},
+            },
+          ];
+        });
+
+        addAuditLog(`Transferred ${updated.fullName} from ${existingStu.grade} to ${targetCls.name}`, 'Students');
+        showToast(`${updated.fullName} transferred to ${targetCls.name}. History preserved.`);
+        return { ok: true, data: updated };
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : 'Failed to transfer student in Firestore.';
+        showToast(msg, 'error');
+        return { ok: false, error: msg };
+      }
+    },
+    [
+      addAuditLog,
+      attendanceRecords,
+      classes,
+      firebaseUser,
+      gradebookSheets,
+      portalAccounts,
+      saveGradeSheetToCloud,
+      showToast,
+      students,
+      userProfile,
+    ]
+  );
+
+  const withdrawStudent = useCallback(
+    async (studentId: string, reason: string): Promise<ActionResult<StudentRecord>> => {
+      if (!firebaseUser || userProfile?.role !== 'admin') {
+        const error = 'Only the Admin can withdraw students.';
+        showToast(error, 'error');
+        return { ok: false, error };
+      }
+      const existingStu = students.find((s) => s.id === studentId);
+      if (!existingStu) return { ok: false, error: 'Student not found.' };
+
+      const todayLabel = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+      const cleanReason = reason.trim() || 'Family relocation / request';
+      const nextHistory = [
+        { date: todayLabel, event: `Withdrawn — ${cleanReason}`, by: userProfile.displayName },
+        ...(existingStu.history || []),
+      ];
+      const updated: StudentRecord = {
+        ...existingStu,
+        status: 'Withdrawn',
+        history: nextHistory,
+      };
+
+      try {
+        await updateDoc(doc(db, 'students', cleanId(studentId)), {
+          status: 'Withdrawn',
+          history: nextHistory,
+          updatedAt: serverTimestamp(),
+        });
+        setStudents((prev) => prev.map((s) => (s.id === studentId ? updated : s)));
+        addAuditLog(`Withdrew student ${updated.fullName} (${cleanReason})`, 'Students');
+        showToast(`${updated.fullName} marked as Withdrawn. History kept safely.`);
+        return { ok: true, data: updated };
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : 'Failed to withdraw student in Firestore.';
+        showToast(msg, 'error');
+        return { ok: false, error: msg };
+      }
+    },
+    [addAuditLog, firebaseUser, showToast, students, userProfile]
+  );
+
+  const resetPortalAccountPassword = useCallback(
+    async (acc: PortalAccount, newPassword: string): Promise<ActionResult> => {
+      if (userProfile?.role !== 'admin') {
+        return { ok: false, error: 'Only Admin can reset passwords.' };
+      }
+      const cleanNew = newPassword.trim();
+      if (cleanNew.length < 6) {
+        return { ok: false, error: 'New password must be at least 6 characters.' };
+      }
+      if (!acc.uid || !firebaseUser) {
+        return { ok: false, error: 'Account record is missing its login ID.' };
+      }
+      let secondaryAuth: Awaited<ReturnType<typeof getSecondaryAuth>> | null = null;
+      try {
+        secondaryAuth = await getSecondaryAuth();
+        await signInWithEmailAndPassword(secondaryAuth, usernameToEmail(acc.username), acc.password);
+        if (!secondaryAuth.currentUser) {
+          throw new Error('Could not verify existing credentials.');
+        }
+        await updatePassword(secondaryAuth.currentUser, cleanNew);
+      } catch (error) {
+        const exact = formatExactFirebaseError(error, 'Password reset failed');
+        console.error('[Fatuga Reset Password Auth Error]', {
+          username: acc.username,
+          code: getFirebaseErrorCode(error),
+          error,
+        });
+        showToast(exact, 'error');
+        return { ok: false, error: exact };
+      } finally {
+        if (secondaryAuth) {
+          await signOut(secondaryAuth).catch(() => {});
+        }
+      }
+
+      try {
+        await trackSave(() =>
+          updateDoc(doc(db, 'portalAccounts', acc.uid!), {
+            password: cleanNew,
+            updatedAt: serverTimestamp(),
+          })
+        );
+        addAuditLog(`Reset password for ${acc.fullName} (${acc.username})`, 'Accounts & Logins');
+        showToast(`Password updated for ${acc.fullName}. New password works immediately.`);
+        return { ok: true };
+      } catch (error) {
+        const exact = formatExactFirebaseError(
+          error,
+          `Auth password updated, but Firestore /portalAccounts/${acc.uid} write failed`
+        );
+        console.error('[Fatuga Reset Password Firestore Error]', {
+          uid: acc.uid,
+          code: getFirebaseErrorCode(error),
+          error,
+        });
+        showToast(exact, 'error');
+        return { ok: false, error: exact };
+      }
+    },
+    [addAuditLog, firebaseUser, showToast, trackSave, userProfile]
   );
 
   const updatePortalAccountUsername = useCallback(
-    async (acc: PortalAccount, username: string) => {
-      if (userProfile?.role !== 'admin' || !/^\d{6}$/.test(username)) return;
-      setPortalAccounts((prev) => prev.map((a) => (a.id === acc.id ? { ...a, username } : a)));
-      if (acc.uid && firebaseUser) {
-        try {
-          await updateDoc(doc(db, 'users', acc.uid), {
-            username,
-            updatedAt: serverTimestamp(),
-          });
-          await updateDoc(doc(db, 'portalAccounts', acc.uid), {
-            username,
-            updatedAt: serverTimestamp(),
-          });
-        } catch (err) {
-          showToast(err instanceof Error ? err.message : 'Failed to update username record.', 'error');
+    async (acc: PortalAccount, username: string): Promise<ActionResult> => {
+      if (userProfile?.role !== 'admin' || !/^\d{6}$/.test(username)) {
+        return { ok: false, error: 'Username must be exactly 6 digits.' };
+      }
+      if (!acc.uid || !firebaseUser) {
+        return { ok: false, error: 'Account record is missing its login ID.' };
+      }
+      let secondaryAuth: Awaited<ReturnType<typeof getSecondaryAuth>> | null = null;
+      try {
+        secondaryAuth = await getSecondaryAuth();
+        await signInWithEmailAndPassword(secondaryAuth, usernameToEmail(acc.username), acc.password);
+        if (!secondaryAuth.currentUser) {
+          throw new Error('Could not verify existing login.');
+        }
+        await updateEmail(secondaryAuth.currentUser, usernameToEmail(username));
+      } catch (err) {
+        const exact = formatExactFirebaseError(err, 'Username update failed');
+        console.error('[Fatuga Update Username Auth Error]', {
+          oldUsername: acc.username,
+          newUsername: username,
+          code: getFirebaseErrorCode(err),
+          error: err,
+        });
+        showToast(exact, 'error');
+        return { ok: false, error: exact };
+      } finally {
+        if (secondaryAuth) {
+          await signOut(secondaryAuth).catch(() => {});
         }
       }
-      showToast('Updated username metadata (note: Auth sign-in email stays linked to original 6 digits without Admin SDK).');
+
+      try {
+        await trackSave(async () => {
+          await updateDoc(doc(db, 'users', acc.uid!), {
+            username,
+            email: usernameToEmail(username),
+            updatedAt: serverTimestamp(),
+          });
+          await updateDoc(doc(db, 'portalAccounts', acc.uid!), {
+            username,
+            updatedAt: serverTimestamp(),
+          });
+        });
+        addAuditLog(`Changed username for ${acc.fullName} from ${acc.username} to ${username}`, 'Accounts & Logins');
+        showToast(`Username updated to ${username}.`);
+        return { ok: true };
+      } catch (err) {
+        const exact = formatExactFirebaseError(
+          err,
+          `Auth email updated, but Firestore update for ${acc.uid} failed`
+        );
+        console.error('[Fatuga Update Username Firestore Error]', {
+          uid: acc.uid,
+          code: getFirebaseErrorCode(err),
+          error: err,
+        });
+        showToast(exact, 'error');
+        return { ok: false, error: exact };
+      }
     },
-    [firebaseUser, showToast, userProfile]
+    [addAuditLog, firebaseUser, showToast, trackSave, userProfile]
   );
 
   const updatePortalAccountResetNote = useCallback(
     async (acc: PortalAccount, note: string) => {
       if (userProfile?.role !== 'admin') return;
-      setPortalAccounts((prev) => prev.map((a) => (a.id === acc.id ? { ...a, note } : a)));
       if (acc.uid && firebaseUser) {
-        await updateDoc(doc(db, 'portalAccounts', acc.uid), {
-          note: note.slice(0, 240),
-          updatedAt: serverTimestamp(),
-        }).catch(() => {});
+        await trackSave(() =>
+          updateDoc(doc(db, 'portalAccounts', acc.uid!), {
+            note: note.slice(0, 240),
+            updatedAt: serverTimestamp(),
+          })
+        ).catch(() => {});
       }
-      addAuditLog(`Recorded password reset note for ${acc.fullName}`, 'Accounts & Logins');
-      showToast('Note saved. To change an Auth password without a server, disable this login and create a new one.');
+      addAuditLog(`Updated note for ${acc.fullName}`, 'Accounts & Logins');
+      showToast('Note saved.');
     },
-    [addAuditLog, firebaseUser, showToast, userProfile]
+    [addAuditLog, firebaseUser, showToast, trackSave, userProfile]
+  );
+
+  const saveApplicationToCloud = useCallback(
+    async (app: AdmissionApplication): Promise<ActionResult> => {
+      if (!firebaseUser || userProfile?.role !== 'admin') {
+        return { ok: false, error: 'Only Admin can save applications.' };
+      }
+      try {
+        await trackSave(() =>
+          setDoc(doc(db, 'applications', cleanId(app.id)), {
+            ...app,
+            id: cleanId(app.id),
+            updatedAt: serverTimestamp(),
+          })
+        );
+        return { ok: true };
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : 'Failed to save application.';
+        showToast(msg, 'error');
+        return { ok: false, error: msg };
+      }
+    },
+    [firebaseUser, showToast, trackSave, userProfile]
+  );
+
+  const saveLeaveRequestToCloud = useCallback(
+    async (leave: LeaveRequest): Promise<ActionResult> => {
+      if (!firebaseUser || userProfile?.role !== 'admin') {
+        return { ok: false, error: 'Only Admin can save leave requests.' };
+      }
+      try {
+        await trackSave(() =>
+          setDoc(doc(db, 'leaveRequests', cleanId(leave.id)), {
+            ...leave,
+            id: cleanId(leave.id),
+            updatedAt: serverTimestamp(),
+          })
+        );
+        return { ok: true };
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : 'Failed to save leave request.';
+        showToast(msg, 'error');
+        return { ok: false, error: msg };
+      }
+    },
+    [firebaseUser, showToast, trackSave, userProfile]
+  );
+
+  const saveSettingsToCloud = useCallback(
+    async (next: SchoolSettings): Promise<ActionResult> => {
+      if (!firebaseUser || userProfile?.role !== 'admin') {
+        return { ok: false, error: 'Only Admin can update school settings.' };
+      }
+      try {
+        await trackSave(() =>
+          setDoc(doc(db, 'settings', 'school'), {
+            ...next,
+            updatedAt: serverTimestamp(),
+          })
+        );
+        addAuditLog('Updated school settings', 'Settings');
+        showToast('School settings saved.');
+        return { ok: true };
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : 'Failed to save settings.';
+        showToast(msg, 'error');
+        return { ok: false, error: msg };
+      }
+    },
+    [addAuditLog, firebaseUser, showToast, trackSave, userProfile]
   );
 
   const markNotificationRead = useCallback((id: string) => {
@@ -1920,14 +3600,15 @@ export function ErpProvider({ children }: { children: React.ReactNode }) {
   // Cross-module Action: Accept & Enroll Application (Admin Only)
   const enrollApplication = useCallback(
     (appId: string, grade: string, shift: 'Morning' | 'Afternoon') => {
-      if (userProfile?.role !== 'admin') return;
+      if (!firebaseUser || userProfile?.role !== 'admin') return;
       const target = applications.find((a) => a.id === appId);
       if (!target) return;
 
+      const todayLabel = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
       const nextNum = 400 + students.length + 1;
       const newStudentId = `stu-${Date.now()}`;
-      const studentCode = `FTG-2026-0${nextNum}`;
-      const sheetId = studentSheets.find((s) => s.grade === grade)?.id || 'sheet-10a';
+      const studentCode = `FTG-${new Date().getFullYear()}-${String(nextNum).padStart(4, '0')}`;
+      const sheetId = studentSheets.find((s) => s.grade === grade)?.id || toClassId(grade);
       const classId = toClassId(grade);
 
       const newStudent: StudentRecord = {
@@ -1945,17 +3626,17 @@ export function ErpProvider({ children }: { children: React.ReactNode }) {
         guardianPhone: target.guardianPhone,
         guardianRelation: 'Parent / Guardian',
         address: target.address,
-        feeBalance: 4500,
+        feeBalance: 0,
         attendancePct: 100,
-        averageScore: target.testScore || 80,
+        averageScore: target.testScore || 0,
         customFields: {},
         documents: [
-          { name: 'Birth Certificate', verified: target.docs.birthCert, date: '17 Dec 2026' },
-          { name: 'Previous Report Card', verified: target.docs.reportCard, date: '17 Dec 2026' },
+          { name: 'Birth Certificate', verified: target.docs.birthCert, date: todayLabel },
+          { name: 'Previous Report Card', verified: target.docs.reportCard, date: todayLabel },
         ],
         history: [
           {
-            date: '17 Dec 2026',
+            date: todayLabel,
             event: `Enrolled from Admissions (${target.refCode}) into ${grade}`,
             by: userProfile.displayName,
           },
@@ -1969,39 +3650,50 @@ export function ErpProvider({ children }: { children: React.ReactNode }) {
         studentName: target.applicantName,
         classId,
         grade,
-        planLabel: `${grade} Term 2 Enrollment`,
-        totalFee: 4500,
+        planLabel: `${grade} Term Enrollment`,
+        totalFee: 0,
         discount: 0,
         fine: 0,
         paidAmount: 0,
-        dueAmount: 4500,
+        dueAmount: 0,
         lastMethod: '—',
-        status: 'Unpaid',
+        status: 'Paid',
       };
 
-      setApplications((prev) =>
-        prev.map((a) =>
-          a.id === appId
-            ? {
-                ...a,
-                status: 'Accepted',
-                gradeApplying: grade,
-                shift,
-                history: [
-                  { date: '17 Dec 2026', note: `Enrolled into ${grade} (${shift}) · ID ${studentCode}`, actor: userProfile.displayName },
-                  ...a.history,
-                ],
-              }
-            : a
-        )
-      );
-      setStudents((prev) => [newStudent, ...prev]);
-      setFeeLedger((prev) => [newFee, ...prev]);
-      void saveStudentToCloud(newStudent);
-      addAuditLog(`Enrolled ${target.applicantName} (${studentCode}) into ${grade}`, 'Admissions');
-      showToast(`${target.applicantName} enrolled! Create their portal login in Accounts & Logins.`);
+      const updatedApp: AdmissionApplication = {
+        ...target,
+        status: 'Accepted',
+        gradeApplying: grade,
+        shift,
+        history: [
+          { date: todayLabel, note: `Enrolled into ${grade} (${shift}) · ID ${studentCode}`, actor: userProfile.displayName },
+          ...target.history,
+        ],
+      };
+
+      void trackSave(async () => {
+        await saveStudentToCloud(newStudent);
+        await setDoc(doc(db, 'applications', cleanId(updatedApp.id)), {
+          ...updatedApp,
+          id: cleanId(updatedApp.id),
+          updatedAt: serverTimestamp(),
+        });
+        await setDoc(doc(db, 'feeRecords', cleanId(newFee.id)), {
+          ...newFee,
+          id: cleanId(newFee.id),
+          studentId: cleanId(newFee.studentId),
+          updatedAt: serverTimestamp(),
+        });
+      })
+        .then(() => {
+          addAuditLog(`Enrolled ${target.applicantName} (${studentCode}) into ${grade}`, 'Admissions');
+          showToast(`${target.applicantName} enrolled! Create their portal login in Accounts & Logins.`);
+        })
+        .catch((err) => {
+          showToast(err instanceof Error ? err.message : 'Failed to enroll applicant.', 'error');
+        });
     },
-    [addAuditLog, applications, saveStudentToCloud, showToast, studentSheets, students.length, userProfile]
+    [addAuditLog, applications, firebaseUser, saveStudentToCloud, showToast, studentSheets, students.length, trackSave, userProfile]
   );
 
   // Cross-module Action: Record Fee Payment (Admin or Finance)
@@ -2019,17 +3711,18 @@ export function ErpProvider({ children }: { children: React.ReactNode }) {
       reference: string;
       note?: string;
     }): FeeReceipt | null => {
-      if (userProfile?.role !== 'admin' && userProfile?.role !== 'finance') return null;
+      if (!firebaseUser || (userProfile?.role !== 'admin' && userProfile?.role !== 'finance')) return null;
       const ledgerItem = feeLedger.find((f) => f.studentId === studentId);
       if (!ledgerItem || amount <= 0) return null;
 
+      const todayLabel = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
       const appliedAmount = Math.min(amount, Math.max(ledgerItem.dueAmount, amount));
       const nextDue = Math.max(0, ledgerItem.dueAmount - appliedAmount);
       const nextPaid = ledgerItem.paidAmount + appliedAmount;
       const nextStatus: FeeLedgerItem['status'] =
         nextDue === 0 ? 'Paid' : nextPaid > 0 ? 'Partial' : 'Unpaid';
 
-      const receiptNum = `#RCP-2026-${1043 + receipts.length}`;
+      const receiptNum = `#RCP-${new Date().getFullYear()}-${String(1001 + rawReceipts.length).padStart(4, '0')}`;
       const newReceipt: FeeReceipt = {
         id: `rcp-${Date.now()}`,
         receiptNo: receiptNum,
@@ -2041,10 +3734,11 @@ export function ErpProvider({ children }: { children: React.ReactNode }) {
         amount: appliedAmount,
         method: reference ? `${method} (#${reference})` : method,
         reference: reference || 'CASH',
-        dateLabel: '17 Dec 2026 · 08 Tahsas 2019',
+        dateLabel: todayLabel,
         lineItem: note || ledgerItem.planLabel,
         discount: ledgerItem.discount,
         verified: true,
+        deleted: false,
       };
 
       const updatedLedgerItem: FeeLedgerItem = {
@@ -2055,13 +3749,9 @@ export function ErpProvider({ children }: { children: React.ReactNode }) {
         status: nextStatus,
       };
 
-      setFeeLedger((prev) => prev.map((f) => (f.studentId === studentId ? updatedLedgerItem : f)));
-      setReceipts((prev) => [newReceipt, ...prev]);
-      setSelectedReceiptId(newReceipt.id);
-
       const newTx: CashTransaction = {
         id: `tx-${Date.now()}`,
-        date: '17 Dec 2026',
+        date: todayLabel,
         description: `${ledgerItem.studentName} — Fee Payment`,
         category: 'Tuition Fee',
         type: 'Inflow',
@@ -2069,51 +3759,55 @@ export function ErpProvider({ children }: { children: React.ReactNode }) {
         method,
         reference: receiptNum,
       };
-      setTransactions((prev) => [newTx, ...prev]);
 
-      if (firebaseUser) {
-        void setDoc(doc(db, 'feeRecords', cleanId(updatedLedgerItem.id)), {
+      void trackSave(async () => {
+        await setDoc(doc(db, 'feeRecords', cleanId(updatedLedgerItem.id)), {
           ...updatedLedgerItem,
           id: cleanId(updatedLedgerItem.id),
           studentId: cleanId(updatedLedgerItem.studentId),
           classId: updatedLedgerItem.classId || toClassId(updatedLedgerItem.grade),
           updatedAt: serverTimestamp(),
-        }).catch(() => {});
-        void setDoc(doc(db, 'payments', cleanId(newReceipt.id)), {
+        });
+        await setDoc(doc(db, 'payments', cleanId(newReceipt.id)), {
           ...newReceipt,
           id: cleanId(newReceipt.id),
           studentId: cleanId(newReceipt.studentId),
+          deleted: false,
           createdAt: serverTimestamp(),
-        }).catch(() => {});
-        void setDoc(doc(db, 'transactions', cleanId(newTx.id)), {
+        });
+        await setDoc(doc(db, 'transactions', cleanId(newTx.id)), {
           ...newTx,
           id: cleanId(newTx.id),
           createdAt: serverTimestamp(),
-        }).catch(() => {});
-      }
+        });
+      })
+        .then(() => {
+          setSelectedReceiptId(newReceipt.id);
+          addAuditLog(`Recorded payment ETB ${appliedAmount.toLocaleString()} (${receiptNum})`, 'Fees & Payments');
+          showToast(`Payment recorded! Official receipt ${receiptNum} issued.`);
+        })
+        .catch((err) => {
+          showToast(err instanceof Error ? err.message : 'Failed to save fee payment.', 'error');
+        });
 
-      addAuditLog(`Recorded payment ETB ${appliedAmount.toLocaleString()} (${receiptNum})`, 'Fees & Payments');
-      showToast(`Payment recorded! Official receipt ${receiptNum} issued.`);
       return newReceipt;
     },
-    [addAuditLog, feeLedger, firebaseUser, receipts.length, showToast, userProfile]
+    [addAuditLog, feeLedger, firebaseUser, rawReceipts.length, showToast, trackSave, userProfile]
   );
 
   const paySalary = useCallback(
     (salaryId: string): boolean => {
-      if (userProfile?.role !== 'admin' && userProfile?.role !== 'finance') return false;
+      if (!firebaseUser || (userProfile?.role !== 'admin' && userProfile?.role !== 'finance')) return false;
       const target = salaries.find((s) => s.id === salaryId);
       if (!target || target.status === 'Paid') return false;
       if (target.netSalary > availableCashBalance) {
         showToast('Insufficient school cash balance for this salary disbursement.', 'error');
         return false;
       }
-      setSalaries((prev) =>
-        prev.map((s) => (s.id === salaryId ? { ...s, status: 'Paid', paidDate: '17 Dec 2026' } : s))
-      );
+      const todayLabel = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
       const tx: CashTransaction = {
         id: `tx-${Date.now()}`,
-        date: '17 Dec 2026',
+        date: todayLabel,
         description: `Salary Paid — ${target.staffName}`,
         category: 'Salaries',
         type: 'Outflow',
@@ -2121,30 +3815,34 @@ export function ErpProvider({ children }: { children: React.ReactNode }) {
         method: target.method,
         reference: `PAY-${target.staffId.toUpperCase()}`,
       };
-      setTransactions((prev) => [tx, ...prev]);
-      if (firebaseUser) {
-        void setDoc(doc(db, 'salaries', cleanId(salaryId)), {
+      void trackSave(async () => {
+        await setDoc(doc(db, 'salaries', cleanId(salaryId)), {
           ...target,
           id: cleanId(salaryId),
           status: 'Paid',
-          paidDate: '17 Dec 2026',
+          paidDate: todayLabel,
           updatedAt: serverTimestamp(),
-        }).catch(() => {});
-        void setDoc(doc(db, 'transactions', cleanId(tx.id)), {
+        });
+        await setDoc(doc(db, 'transactions', cleanId(tx.id)), {
           ...tx,
           id: cleanId(tx.id),
           createdAt: serverTimestamp(),
-        }).catch(() => {});
-      }
-      addAuditLog(`Paid salary ETB ${target.netSalary.toLocaleString()} to ${target.staffName}`, 'Expenses & Closing');
-      showToast(`Salary paid to ${target.staffName} (ETB ${target.netSalary.toLocaleString()}).`);
+        });
+      })
+        .then(() => {
+          addAuditLog(`Paid salary ETB ${target.netSalary.toLocaleString()} to ${target.staffName}`, 'Expenses & Closing');
+          showToast(`Salary paid to ${target.staffName} (ETB ${target.netSalary.toLocaleString()}).`);
+        })
+        .catch((err) => {
+          showToast(err instanceof Error ? err.message : 'Failed to record salary payment.', 'error');
+        });
       return true;
     },
-    [addAuditLog, availableCashBalance, firebaseUser, salaries, showToast, userProfile]
+    [addAuditLog, availableCashBalance, firebaseUser, salaries, showToast, trackSave, userProfile]
   );
 
   const payAllPendingSalaries = useCallback((): number => {
-    if (userProfile?.role !== 'admin' && userProfile?.role !== 'finance') return 0;
+    if (!firebaseUser || (userProfile?.role !== 'admin' && userProfile?.role !== 'finance')) return 0;
     const pending = salaries.filter((s) => s.status === 'Pending');
     if (pending.length === 0) return 0;
     const totalPending = pending.reduce((sum, s) => sum + s.netSalary, 0);
@@ -2155,12 +3853,10 @@ export function ErpProvider({ children }: { children: React.ReactNode }) {
       );
       return 0;
     }
-    setSalaries((prev) =>
-      prev.map((s) => (s.status === 'Pending' ? { ...s, status: 'Paid', paidDate: '17 Dec 2026' } : s))
-    );
+    const todayLabel = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
     const tx: CashTransaction = {
       id: `tx-${Date.now()}`,
-      date: '17 Dec 2026',
+      date: todayLabel,
       description: `Payroll Batch Settlement (${pending.length} Staff)`,
       category: 'Salaries',
       type: 'Outflow',
@@ -2168,50 +3864,72 @@ export function ErpProvider({ children }: { children: React.ReactNode }) {
       method: 'CBE Batch Transfer',
       reference: `PAY-BATCH-${Date.now().toString().slice(-4)}`,
     };
-    setTransactions((prev) => [tx, ...prev]);
-    addAuditLog(`Settled ${pending.length} pending salaries (ETB ${totalPending.toLocaleString()})`, 'Expenses & Closing');
-    showToast(`Settled ${pending.length} pending salaries totaling ETB ${totalPending.toLocaleString()}.`);
+    void trackSave(async () => {
+      for (const sal of pending) {
+        await setDoc(doc(db, 'salaries', cleanId(sal.id)), {
+          ...sal,
+          id: cleanId(sal.id),
+          status: 'Paid',
+          paidDate: todayLabel,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await setDoc(doc(db, 'transactions', cleanId(tx.id)), {
+        ...tx,
+        id: cleanId(tx.id),
+        createdAt: serverTimestamp(),
+      });
+    })
+      .then(() => {
+        addAuditLog(`Settled ${pending.length} pending salaries (ETB ${totalPending.toLocaleString()})`, 'Expenses & Closing');
+        showToast(`Settled ${pending.length} pending salaries totaling ETB ${totalPending.toLocaleString()}.`);
+      })
+      .catch((err) => {
+        showToast(err instanceof Error ? err.message : 'Failed to settle pending salaries.', 'error');
+      });
     return pending.length;
-  }, [addAuditLog, availableCashBalance, salaries, showToast, userProfile]);
+  }, [addAuditLog, availableCashBalance, firebaseUser, salaries, showToast, trackSave, userProfile]);
 
   const createExpense = useCallback(
     (exp: Omit<ExpenseItem, 'id' | 'status'>) => {
-      if (userProfile?.role !== 'admin' && userProfile?.role !== 'finance') return;
+      if (!firebaseUser || (userProfile?.role !== 'admin' && userProfile?.role !== 'finance')) return;
       const item: ExpenseItem = {
         ...exp,
         id: `exp-${Date.now()}`,
         status: 'Pending',
       };
-      setExpenses((prev) => [item, ...prev]);
-      if (firebaseUser) {
-        void setDoc(doc(db, 'expenses', cleanId(item.id)), {
+      void trackSave(() =>
+        setDoc(doc(db, 'expenses', cleanId(item.id)), {
           ...item,
           id: cleanId(item.id),
           updatedAt: serverTimestamp(),
-        }).catch(() => {});
-      }
-      addAuditLog(`Submitted expense request: ${exp.title} (ETB ${exp.amount.toLocaleString()})`, 'Expenses & Closing');
-      showToast('Expense logged for approval.');
+        })
+      )
+        .then(() => {
+          addAuditLog(`Submitted expense request: ${exp.title} (ETB ${exp.amount.toLocaleString()})`, 'Expenses & Closing');
+          showToast('Expense saved for approval.');
+        })
+        .catch((err) => {
+          showToast(err instanceof Error ? err.message : 'Failed to save expense.', 'error');
+        });
     },
-    [addAuditLog, firebaseUser, showToast, userProfile]
+    [addAuditLog, firebaseUser, showToast, trackSave, userProfile]
   );
 
   const approveExpense = useCallback(
     (expenseId: string): boolean => {
-      if (userProfile?.role !== 'admin' && userProfile?.role !== 'finance') return false;
+      if (!firebaseUser || (userProfile?.role !== 'admin' && userProfile?.role !== 'finance')) return false;
       const target = expenses.find((e) => e.id === expenseId);
       if (!target || target.status === 'Approved') return false;
       if (target.amount > availableCashBalance) {
         showToast('Insufficient school cash balance to approve expense.', 'error');
         return false;
       }
+      const todayLabel = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
       const nextMethod = target.method === 'Pending' ? 'Cash' : target.method;
-      setExpenses((prev) =>
-        prev.map((e) => (e.id === expenseId ? { ...e, status: 'Approved', method: nextMethod } : e))
-      );
       const tx: CashTransaction = {
         id: `tx-${Date.now()}`,
-        date: '17 Dec 2026',
+        date: todayLabel,
         description: target.title,
         category: target.category,
         type: 'Outflow',
@@ -2219,94 +3937,102 @@ export function ErpProvider({ children }: { children: React.ReactNode }) {
         method: nextMethod,
         reference: `EXP-${expenseId.slice(-4).toUpperCase()}`,
       };
-      setTransactions((prev) => [tx, ...prev]);
-      if (firebaseUser) {
-        void setDoc(doc(db, 'expenses', cleanId(expenseId)), {
+      void trackSave(async () => {
+        await setDoc(doc(db, 'expenses', cleanId(expenseId)), {
           ...target,
           id: cleanId(expenseId),
           status: 'Approved',
           method: nextMethod,
           updatedAt: serverTimestamp(),
-        }).catch(() => {});
-        void setDoc(doc(db, 'transactions', cleanId(tx.id)), {
+        });
+        await setDoc(doc(db, 'transactions', cleanId(tx.id)), {
           ...tx,
           id: cleanId(tx.id),
           createdAt: serverTimestamp(),
-        }).catch(() => {});
-      }
-      addAuditLog(`Approved expense: ${target.title} (ETB ${target.amount.toLocaleString()})`, 'Expenses & Closing');
-      showToast(`Expense approved & deducted (ETB ${target.amount.toLocaleString()}).`);
+        });
+      })
+        .then(() => {
+          addAuditLog(`Approved expense: ${target.title} (ETB ${target.amount.toLocaleString()})`, 'Expenses & Closing');
+          showToast(`Expense approved & deducted (ETB ${target.amount.toLocaleString()}).`);
+        })
+        .catch((err) => {
+          showToast(err instanceof Error ? err.message : 'Failed to approve expense.', 'error');
+        });
       return true;
     },
-    [addAuditLog, availableCashBalance, expenses, firebaseUser, showToast, userProfile]
+    [addAuditLog, availableCashBalance, expenses, firebaseUser, showToast, trackSave, userProfile]
   );
 
   const closeCashierRegister = useCallback(
     (countedCash: number, notes: string) => {
-      if (userProfile?.role !== 'admin' && userProfile?.role !== 'finance') return;
-      setCashierClosedToday(true);
-      if (firebaseUser) {
-        const cid = cleanId(`close_${Date.now()}`);
-        void setDoc(doc(db, 'cashierClosings', cid), {
+      if (!firebaseUser || (userProfile?.role !== 'admin' && userProfile?.role !== 'finance')) return;
+      const todayLabel = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+      const cid = cleanId(`close_${Date.now()}`);
+      void trackSave(() =>
+        setDoc(doc(db, 'cashierClosings', cid), {
           id: cid,
-          date: '17 Dec 2026',
+          date: todayLabel,
           expectedCash: availableCashBalance,
           countedCash,
           variance: countedCash - availableCashBalance,
           notes: (notes || 'Balanced').slice(0, 500),
           closedBy: userProfile.displayName.slice(0, 120),
           createdAt: serverTimestamp(),
-        }).catch(() => {});
-      }
-      addAuditLog(
-        `Closed daily cashier register · Counted ETB ${countedCash.toLocaleString()} (${notes || 'Balanced'})`,
-        'Cashier Closing'
-      );
-      showToast('Daily cashier register closed and reconciled.');
+        })
+      )
+        .then(() => {
+          setCashierClosedToday(true);
+          addAuditLog(
+            `Closed daily cashier register · Counted ETB ${countedCash.toLocaleString()} (${notes || 'Balanced'})`,
+            'Cashier Closing'
+          );
+          showToast('Daily cashier register closed and reconciled.');
+        })
+        .catch((err) => {
+          showToast(err instanceof Error ? err.message : 'Failed to save cashier closing.', 'error');
+        });
     },
-    [addAuditLog, availableCashBalance, firebaseUser, showToast, userProfile]
+    [addAuditLog, availableCashBalance, firebaseUser, showToast, trackSave, userProfile]
   );
 
   const addStaffMember = useCallback(
     (member: Omit<StaffMember, 'id'>) => {
-      if (userProfile?.role !== 'admin') return;
-      const id = `stf-${Date.now()}`;
+      if (!firebaseUser || userProfile?.role !== 'admin') return;
+      const id = cleanId(`stf_${Date.now()}`);
+      const salId = cleanId(`sal_${Date.now()}`);
       const newStaff: StaffMember = { ...member, id };
-      setStaff((prev) => [newStaff, ...prev]);
-      setSalaries((prev) => [
-        ...prev,
-        {
-          id: `sal-${Date.now()}`,
-          staffId: id,
-          staffName: member.fullName,
-          role: member.role,
-          department: member.department,
-          netSalary: member.salary,
-          method: 'CBE Transfer',
-          status: 'Pending',
-        },
-      ]);
-      if (member.role.toLowerCase().includes('teacher')) {
-        setPortalAccounts((prev) => [
-          {
-            id: `acc-${Date.now()}`,
-            personId: id,
-            fullName: member.fullName,
-            roleType: 'teacher',
-            subLabel: 'Grade 10-A',
-            classId: 'grade-10-a',
-            username: generateSixDigits(),
-            password: generateSixDigits(),
-            status: 'Active',
-            lastLogin: 'Never',
-          },
-          ...prev,
-        ]);
-      }
-      addAuditLog(`Added staff member ${member.fullName} (${member.role})`, 'Staff & HR');
-      showToast(`${member.fullName} added to Staff & Payroll. Create their real login in Accounts & Logins.`);
+      const newSalary: SalaryItem = {
+        id: salId,
+        staffId: id,
+        staffName: member.fullName,
+        role: member.role,
+        department: member.department,
+        netSalary: member.salary,
+        method: 'CBE Transfer',
+        status: 'Pending',
+      };
+      void trackSave(async () => {
+        await setDoc(doc(db, 'staff', id), {
+          ...newStaff,
+          deleted: false,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        await setDoc(doc(db, 'salaries', salId), {
+          ...newSalary,
+          paidDate: '',
+          updatedAt: serverTimestamp(),
+        });
+      })
+        .then(() => {
+          addAuditLog(`Added staff member ${member.fullName} (${member.role})`, 'Staff & HR');
+          showToast(`${member.fullName} saved to Staff & Payroll. Create their login in Accounts & Logins.`);
+        })
+        .catch((err) => {
+          showToast(err instanceof Error ? err.message : 'Failed to save staff member.', 'error');
+        });
     },
-    [addAuditLog, showToast, userProfile]
+    [addAuditLog, firebaseUser, showToast, trackSave, userProfile]
   );
 
   const value: ErpContextValue = {
@@ -2331,6 +4057,8 @@ export function ErpProvider({ children }: { children: React.ReactNode }) {
     firebaseUser,
     authReady,
     isSyncing,
+    saveStatus,
+    saveError,
     lastSyncedAt,
     signInAdminWithGoogle,
     signInWithSixDigit,
@@ -2345,9 +4073,19 @@ export function ErpProvider({ children }: { children: React.ReactNode }) {
     announcements,
     postAnnouncement,
     publishedMarks,
+    classes,
+    createClass,
+    updateClass,
+    archiveClass,
+    assignTeacherToClass,
     students,
     setStudents,
     saveStudentToCloud,
+    registerStudent,
+    bulkRegisterStudents,
+    editStudent,
+    transferStudent,
+    withdrawStudent,
     removeStudent,
     studentSheets,
     setStudentSheets,
@@ -2394,13 +4132,37 @@ export function ErpProvider({ children }: { children: React.ReactNode }) {
     leaveRequests,
     setLeaveRequests,
     addStaffMember,
+    deletedClasses,
+    deletedStudents,
+    deletedGradeSheets,
+    deletedPayments,
+    deletedStaff,
+    softDeleteClass,
+    restoreClass,
+    permanentlyDeleteClass,
+    softDeleteStudent,
+    restoreStudent,
+    permanentlyDeleteStudent,
+    softDeleteGradeSheet,
+    restoreGradeSheet,
+    permanentlyDeleteGradeSheet,
+    softDeletePayment,
+    restorePayment,
+    permanentlyDeletePayment,
+    softDeleteStaff,
+    restoreStaff,
+    permanentlyDeleteStaff,
     portalAccounts,
     setPortalAccounts,
     createPortalAccount,
     togglePortalAccountStatus,
     assignPortalAccountClass,
     updatePortalAccountUsername,
+    resetPortalAccountPassword,
     updatePortalAccountResetNote,
+    saveApplicationToCloud,
+    saveLeaveRequestToCloud,
+    saveSettingsToCloud,
     settings,
     setSettings,
     auditLogs,

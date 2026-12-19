@@ -8,7 +8,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { useErp } from '../context/ErpContext';
-import { SCHOOL_CLASS_OPTIONS, toClassId } from '../types/erp';
+import { toClassId } from '../types/erp';
 
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
 
@@ -23,6 +23,7 @@ const MARK_BADGE: Record<string, { label: string; cls: string }> = {
 export function StudentPortalPage() {
   const {
     userProfile,
+    classes,
     students,
     attendanceRecords,
     publishedMarks,
@@ -32,9 +33,9 @@ export function StudentPortalPage() {
   } = useErp();
 
   const myStudentId = userProfile?.studentId || '';
-  const myClassId = userProfile?.classId || 'grade-10-a';
+  const myClassId = userProfile?.classId || '';
   const myClassName =
-    SCHOOL_CLASS_OPTIONS.find((c) => c.id === myClassId)?.name || userProfile?.subLabel || 'My Class';
+    classes.find((c) => c.id === myClassId)?.name || userProfile?.subLabel || 'My Class';
 
   const student = useMemo(
     () => students.find((s) => s.id === myStudentId) || null,

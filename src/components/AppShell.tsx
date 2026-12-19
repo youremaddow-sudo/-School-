@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   Bell,
+  BookOpen,
   Briefcase,
   CalendarDays,
   CheckCircle2,
@@ -10,20 +11,23 @@ import {
   Home,
   KeyRound,
   LayoutDashboard,
+  Loader2,
   LogOut,
   Menu,
   Receipt,
   Search,
   SlidersHorizontal,
   Table2,
+  Trash2,
   UserPlus,
   Users,
   Wallet,
   X,
+  AlertCircle,
 } from 'lucide-react';
 import { getRoleHomePage, useErp } from '../context/ErpContext';
 import { FATUGA_LOGO_URL } from '../data/seedData';
-import { AppPage, ErpRole, LanguageCode, SCHOOL_CLASS_OPTIONS } from '../types/erp';
+import { AppPage, ErpRole, LanguageCode } from '../types/erp';
 
 interface NavItem {
   id: AppPage;
@@ -59,21 +63,29 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     toast,
     clearToast,
     isSyncing,
+    saveStatus,
+    saveError,
     lastSyncedAt,
     syncNowToCloud,
     signOutFirebase,
     setSelectedStudentId,
     setSelectedReceiptId,
+    classes,
     students,
     staff,
     receipts,
+    deletedClasses,
+    deletedStudents,
+    deletedGradeSheets,
+    deletedPayments,
+    deletedStaff,
   } = useErp();
 
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
 
   const assignedClassName = userProfile?.classId
-    ? SCHOOL_CLASS_OPTIONS.find((c) => c.id === userProfile.classId)?.name || userProfile.classId
+    ? classes.find((c) => c.id === userProfile.classId)?.name || userProfile.subLabel || userProfile.classId
     : undefined;
 
   // Global search strictly scoped by role
@@ -158,6 +170,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       ? applications.filter((a) => a.status === 'New' || a.status === 'Under Review').length
       : 0;
 
+  const recycleBinCount =
+    role === 'admin'
+      ? deletedClasses.length +
+        deletedStudents.length +
+        deletedGradeSheets.length +
+        deletedPayments.length +
+        deletedStaff.length
+      : 0;
+
   const navItems: NavItem[] = [
     {
       id: 'dashboard',
@@ -176,6 +197,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       label: 'My Student Portal',
       icon: GraduationCap,
       roles: ['student'],
+    },
+    {
+      id: 'classes',
+      label: 'Classes',
+      icon: BookOpen,
+      roles: ['admin'],
     },
     {
       id: 'admissions',
@@ -198,7 +225,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     },
     {
       id: 'timetable',
-      label: 'Classes & Timetable',
+      label: 'Timetable',
       icon: CalendarDays,
       roles: ['admin'],
     },
@@ -237,6 +264,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       label: 'Accounts & Logins',
       icon: KeyRound,
       roles: ['admin'],
+    },
+    {
+      id: 'recycle_bin',
+      label: 'Recycle Bin',
+      icon: Trash2,
+      roles: ['admin'],
+      badge: recycleBinCount,
     },
     {
       id: 'reports',
@@ -426,13 +460,38 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
 
           <div className="flex items-center gap-2.5 sm:gap-3">
+            {/* Live Auto-Save Status Indicator */}
+            {saveStatus !== 'idle' && (
+              <div
+                title={saveError || undefined}
+                className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-label text-label-sm border ${
+                  saveStatus === 'saving'
+                    ? 'border-[#C9A227]/40 bg-[#FEF3C7] text-[#7A5C0A]'
+                    : saveStatus === 'error'
+                    ? 'border-[#DC2626]/30 bg-[#FEE2E2] text-[#7F1D1D]'
+                    : 'border-[#0B3B36]/20 bg-[#ECFDF5] text-[#0B3B36]'
+                }`}
+              >
+                {saveStatus === 'saving' && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                {saveStatus === 'saved' && <CheckCircle2 className="w-3.5 h-3.5 text-[#0F766E]" />}
+                {saveStatus === 'error' && <AlertCircle className="w-3.5 h-3.5 text-[#DC2626]" />}
+                <span>
+                  {saveStatus === 'saving'
+                    ? 'Saving...'
+                    : saveStatus === 'saved'
+                    ? 'Saved'
+                    : 'Save failed'}
+                </span>
+              </div>
+            )}
+
             {/* Admin Cloud Sync Button */}
             {role === 'admin' && (
               <button
                 type="button"
                 onClick={() => void syncNowToCloud()}
                 disabled={isSyncing}
-                title={lastSyncedAt ? `Last synced at ${lastSyncedAt}` : 'Push current school records to Firestore'}
+                title={lastSyncedAt ? `Last synced at ${lastSyncedAt}` : 'Push current school records to cloud'}
                 className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-[#0B3B36]/20 bg-[#ECFDF5] text-[#0B3B36] font-label text-label-sm hover:bg-[#D1FAE5] cursor-pointer"
               >
                 <Cloud className="w-3.5 h-3.5 text-[#0F766E]" />
@@ -518,7 +577,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             )}
 
             <div className="flex items-center gap-2.5 pl-3 border-l border-[#E8E3D9]">
-              <div className="w-8 h-8 rounded-full bg-[#0B3B36] text-[#E6C96A] flex items-center justify-center font-label text-label-md border border-[#C9A227]/40">
+              <div className="w-8 h-8 rounded-full bg-[#0B3B36] text-[#E6C96A] flex items-center justify-center font-label text-label-md border border-[#C9A227]/40 shrink-0">
                 {initials || 'FS'}
               </div>
               <div className="hidden xl:block">
@@ -528,6 +587,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   {assignedClassName ? ` · ${assignedClassName}` : ''}
                 </p>
               </div>
+              <button
+                type="button"
+                onClick={() => void signOutFirebase()}
+                aria-label="Log Out"
+                title="Log Out"
+                className="ml-1 inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded border border-[#E8E3D9] bg-white text-[#142320] hover:border-[#DC2626] hover:bg-[#FEE2E2]/50 hover:text-[#B91C1C] transition-colors font-label text-label-md cursor-pointer shrink-0"
+              >
+                <LogOut className="w-4 h-4 shrink-0" />
+                <span className="hidden sm:inline">Log Out</span>
+              </button>
             </div>
           </div>
         </header>

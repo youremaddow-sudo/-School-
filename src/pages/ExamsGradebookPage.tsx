@@ -11,15 +11,17 @@ import {
   X,
 } from 'lucide-react';
 import { useErp } from '../context/ErpContext';
-import { GradebookSheet, GradebookStage, SCHOOL_CLASS_OPTIONS, toClassId } from '../types/erp';
+import { GradebookSheet, GradebookStage, toClassId } from '../types/erp';
 
 const STAGES: GradebookStage[] = ['Draft', 'Review', 'Approved', 'Published'];
 
 export function ExamsGradebookPage() {
   const {
+    classes,
     gradebookSheets,
     setGradebookSheets,
     saveGradeSheetToCloud,
+    softDeleteGradeSheet,
     role,
     userProfile,
     students,
@@ -29,8 +31,9 @@ export function ExamsGradebookPage() {
 
   const isTeacher = role === 'teacher';
   const assignedClassId = userProfile?.classId || '';
+  const activeClasses = useMemo(() => classes.filter((c) => !c.archived), [classes]);
   const assignedClassName =
-    SCHOOL_CLASS_OPTIONS.find((c) => c.id === assignedClassId)?.name || 'My Class';
+    classes.find((c) => c.id === assignedClassId)?.name || userProfile?.subLabel || 'My Class';
 
   const visibleSheets = useMemo(() => {
     if (!isTeacher) return gradebookSheets;
@@ -47,16 +50,16 @@ export function ExamsGradebookPage() {
   const [pasteStudentsText, setPasteStudentsText] = useState('Amina Yusuf Ali\nHassan Warsame Duale');
 
   const [newSheetOpen, setNewSheetOpen] = useState(false);
-  const [newSheetName, setNewSheetName] = useState('Term 2 Final Exam');
-  const [newSheetClass, setNewSheetClass] = useState(isTeacher ? assignedClassName : 'Grade 10-A');
+  const [newSheetName, setNewSheetName] = useState('Term Final Exam');
+  const [newSheetClass, setNewSheetClass] = useState(isTeacher ? assignedClassName : activeClasses[0]?.name || '');
 
-  const activeSheet =
+  const rawActiveSheet =
     visibleSheets.find((s) => s.id === activeSheetId) ||
     visibleSheets[0] || {
       id: `gb-${assignedClassId || 'empty'}`,
       name: 'No Sheet Yet',
-      classId: assignedClassId || 'grade-10-a',
-      className: isTeacher ? assignedClassName : 'Grade 10-A',
+      classId: assignedClassId || activeClasses[0]?.id || '',
+      className: isTeacher ? assignedClassName : activeClasses[0]?.name || 'No Class',
       term: 'Term 2 · 2026/27',
       stage: 'Draft' as GradebookStage,
       subjects: [
@@ -66,6 +69,22 @@ export function ExamsGradebookPage() {
       ],
       rows: [],
     };
+
+  // Ensure any newly registered student in this class appears immediately in the grade sheet
+  const activeSheet = useMemo(() => {
+    const cid = rawActiveSheet.classId || toClassId(rawActiveSheet.className);
+    const existingIds = new Set(rawActiveSheet.rows.map((r) => r.studentId));
+    const missing = students
+      .filter((s) => s.status !== 'Withdrawn' && (s.classId || toClassId(s.grade)) === cid && !existingIds.has(s.id))
+      .map((s) => ({
+        studentId: s.id,
+        studentCode: s.studentCode,
+        fullName: s.fullName,
+        scores: Object.fromEntries(rawActiveSheet.subjects.map((sub) => [sub.key, ''])),
+      }));
+    if (missing.length === 0) return rawActiveSheet;
+    return { ...rawActiveSheet, rows: [...rawActiveSheet.rows, ...missing] };
+  }, [rawActiveSheet, students]);
 
   const commitSheets = (updater: (prev: GradebookSheet[]) => GradebookSheet[]) => {
     setUndoStack((u) => [...u.slice(-19), gradebookSheets]);
@@ -149,11 +168,13 @@ export function ExamsGradebookPage() {
   };
 
   const deleteCurrentSheet = () => {
-    if (gradebookSheets.length <= 1) return;
-    const remaining = gradebookSheets.filter((s) => s.id !== activeSheet.id);
-    commitSheets(() => remaining);
-    setActiveSheetId(remaining[0].id);
-    showToast('Deleted gradebook sheet.');
+    if (!activeSheet.id || activeSheet.id.startsWith('gb-empty')) return;
+    void softDeleteGradeSheet(activeSheet.id).then((res) => {
+      if (res.ok) {
+        const remaining = visibleSheets.filter((s) => s.id !== activeSheet.id);
+        setActiveSheetId(remaining[0]?.id || '');
+      }
+    });
   };
 
   const handleAddStudents = (e: React.FormEvent) => {
@@ -183,9 +204,17 @@ export function ExamsGradebookPage() {
   const handleCreateSheet = (e: React.FormEvent) => {
     e.preventDefault();
     const id = `gb-${Date.now()}`;
-    const targetClassName = isTeacher ? assignedClassName : newSheetClass;
-    const targetClassId = isTeacher ? assignedClassId : toClassId(targetClassName);
-    const classRoster = students.filter((s) => (s.classId || toClassId(s.grade)) === targetClassId);
+    const targetClassName = isTeacher ? assignedClassName : newSheetClass || activeClasses[0]?.name || '';
+    const targetClassId = isTeacher
+      ? assignedClassId
+      : activeClasses.find((c) => c.name === targetClassName)?.id || toClassId(targetClassName);
+    if (!targetClassId) {
+      showToast('Create a class first before creating an exam sheet.', 'error');
+      return;
+    }
+    const classRoster = students.filter(
+      (s) => s.status !== 'Withdrawn' && (s.classId || toClassId(s.grade)) === targetClassId
+    );
     const created: GradebookSheet = {
       id,
       name: newSheetName.trim(),
@@ -306,7 +335,7 @@ export function ExamsGradebookPage() {
             <Copy className="w-3.5 h-3.5" />
             <span>Duplicate</span>
           </button>
-          {gradebookSheets.length > 1 && (
+          {visibleSheets.length > 0 && (
             <button
               type="button"
               onClick={deleteCurrentSheet}
@@ -501,15 +530,19 @@ export function ExamsGradebookPage() {
               </div>
             ) : (
               <select
-                value={newSheetClass}
+                value={newSheetClass || activeClasses[0]?.name || ''}
                 onChange={(e) => setNewSheetClass(e.target.value)}
-                className="px-3 py-2 rounded border border-[#E8E3D9]"
+                className="px-3 py-2 rounded border border-[#E8E3D9] bg-white"
               >
-                {SCHOOL_CLASS_OPTIONS.map((cls) => (
-                  <option key={cls.id} value={cls.name}>
-                    {cls.name}
-                  </option>
-                ))}
+                {activeClasses.length === 0 ? (
+                  <option value="">No classes created yet</option>
+                ) : (
+                  activeClasses.map((cls) => (
+                    <option key={cls.id} value={cls.name}>
+                      {cls.name}
+                    </option>
+                  ))
+                )}
               </select>
             )}
             <button type="submit" className="py-2 rounded bg-[#0B3B36] text-white font-label text-label-md cursor-pointer">

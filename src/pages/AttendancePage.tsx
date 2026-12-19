@@ -9,7 +9,7 @@ import {
   X,
 } from 'lucide-react';
 import { useErp } from '../context/ErpContext';
-import { AttendanceMark, AttendanceRecord, SCHOOL_CLASS_OPTIONS, toClassId } from '../types/erp';
+import { AttendanceMark, AttendanceRecord, toClassId } from '../types/erp';
 
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
 
@@ -25,6 +25,8 @@ export function AttendancePage() {
   const {
     role,
     userProfile,
+    classes,
+    students,
     attendanceRecords,
     setAttendanceRecords,
     saveAttendanceToCloud,
@@ -36,8 +38,9 @@ export function AttendancePage() {
 
   const isTeacher = role === 'teacher';
   const assignedClassId = userProfile?.classId || '';
+  const activeClasses = useMemo(() => classes.filter((c) => !c.archived), [classes]);
   const assignedClassName =
-    SCHOOL_CLASS_OPTIONS.find((c) => c.id === assignedClassId)?.name || 'My Class';
+    classes.find((c) => c.id === assignedClassId)?.name || userProfile?.subLabel || 'My Class';
 
   const [classFilter, setClassFilter] = useState<string>(isTeacher ? assignedClassName : 'All');
   const [weekLabel, setWeekLabel] = useState<string>('14–18 Dec 2026 (Tahsas 2019)');
@@ -61,8 +64,29 @@ export function AttendancePage() {
     setAttendanceRecords(updater);
   };
 
+  // Merge registered active students into attendance so new registrations always show up immediately
+  const mergedAttendance = useMemo(() => {
+    const byId = new Map<string, AttendanceRecord>();
+    for (const r of attendanceRecords) byId.set(r.studentId, r);
+    for (const s of students) {
+      if (s.status === 'Withdrawn') continue;
+      if (!byId.has(s.id)) {
+        byId.set(s.id, {
+          studentId: s.id,
+          studentCode: s.studentCode,
+          fullName: s.fullName,
+          classId: s.classId || toClassId(s.grade),
+          grade: s.grade,
+          marks: {},
+          meta: {},
+        });
+      }
+    }
+    return Array.from(byId.values());
+  }, [attendanceRecords, students]);
+
   const filtered = useMemo(() => {
-    return attendanceRecords.filter((r) => {
+    return mergedAttendance.filter((r) => {
       if (isTeacher && (r.classId || toClassId(r.grade)) !== assignedClassId) return false;
       if (!isTeacher && classFilter !== 'All' && r.grade !== classFilter) return false;
       if (search.trim()) {
@@ -71,7 +95,7 @@ export function AttendancePage() {
       }
       return true;
     });
-  }, [assignedClassId, attendanceRecords, classFilter, isTeacher, search]);
+  }, [assignedClassId, classFilter, isTeacher, mergedAttendance, search]);
 
   const stats = useMemo(() => {
     let total = 0;
@@ -105,8 +129,20 @@ export function AttendancePage() {
     const { studentId, studentName, day, current } = cellPopover;
 
     let updatedRec: AttendanceRecord | null = null;
-    commitAttendance((prev) =>
-      prev.map((r) => {
+    commitAttendance((prev) => {
+      const exists = prev.some((r) => r.studentId === studentId);
+      if (!exists) {
+        const fallback = mergedAttendance.find((r) => r.studentId === studentId);
+        if (!fallback) return prev;
+        const created: AttendanceRecord = {
+          ...fallback,
+          marks: { ...fallback.marks, [day]: nextMark },
+          meta: { ...fallback.meta, [day]: { time: popTime, reason: popReason } },
+        };
+        updatedRec = created;
+        return [...prev, created];
+      }
+      return prev.map((r) => {
         if (r.studentId !== studentId) return r;
         const next: AttendanceRecord = {
           ...r,
@@ -118,8 +154,8 @@ export function AttendancePage() {
         };
         updatedRec = next;
         return next;
-      })
-    );
+      });
+    });
     if (updatedRec) {
       void saveAttendanceToCloud(updatedRec);
     }
@@ -199,7 +235,7 @@ export function AttendancePage() {
               className="px-3 py-2 rounded border border-[#E8E3D9] bg-white font-label text-label-md"
             >
               <option value="All">All Classes</option>
-              {SCHOOL_CLASS_OPTIONS.map((cls) => (
+              {activeClasses.map((cls) => (
                 <option key={cls.id} value={cls.name}>
                   {cls.name}
                 </option>
@@ -356,8 +392,8 @@ export function AttendancePage() {
                   </td>
                   <td className="px-4 py-3 text-body-sm text-[#556360]">{rec.grade}</td>
                   {DAYS.map((day) => {
-                    const mark = rec.marks[day];
-                    const info = MARK_INFO[mark];
+                    const mark = rec.marks[day] as AttendanceMark | undefined;
+                    const info = mark ? MARK_INFO[mark] : undefined;
                     return (
                       <td key={day} className="px-3 py-2.5 text-center">
                         <button
@@ -369,13 +405,15 @@ export function AttendancePage() {
                               studentId: rec.studentId,
                               studentName: rec.fullName,
                               day,
-                              current: mark,
+                              current: mark || 'P',
                             });
                           }}
-                          className={`w-10 h-8 rounded border font-label text-label-md cursor-pointer transition-transform hover:scale-105 ${info.style}`}
-                          title={rec.meta[day]?.reason || info.label}
+                          className={`w-10 h-8 rounded border font-label text-label-md cursor-pointer transition-transform hover:scale-105 ${
+                            info ? info.style : 'bg-white text-slate-400 border-dashed border-[#CBD5E1]'
+                          }`}
+                          title={rec.meta[day]?.reason || info?.label || 'Click to mark'}
                         >
-                          {mark}
+                          {mark || '·'}
                         </button>
                       </td>
                     );

@@ -1,5 +1,14 @@
 import React, { useState } from 'react';
-import { AlertCircle, ArrowRight, KeyRound, Languages, Lock, ShieldCheck, User } from 'lucide-react';
+import {
+  AlertCircle,
+  ArrowRight,
+  KeyRound,
+  Languages,
+  Lock,
+  LogOut,
+  ShieldCheck,
+  User,
+} from 'lucide-react';
 import { useErp } from '../context/ErpContext';
 import { FATUGA_LOGO_URL, LANGUAGE_COPY } from '../data/seedData';
 import { LanguageCode } from '../types/erp';
@@ -8,10 +17,13 @@ export function LoginPage() {
   const {
     language,
     setLanguage,
+    firebaseUser,
     signInAdminWithGoogle,
     signInWithSixDigit,
+    signOutFirebase,
     authError,
     clearAuthError,
+    classes,
     students,
   } = useErp();
 
@@ -19,6 +31,7 @@ export function LoginPage() {
   const [password, setPassword] = useState<string>('');
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [googleBusy, setGoogleBusy] = useState<boolean>(false);
+  const [logoutBusy, setLogoutBusy] = useState<boolean>(false);
   const [helpOpen, setHelpOpen] = useState<boolean>(false);
 
   const copy = LANGUAGE_COPY[language];
@@ -44,6 +57,15 @@ export function LoginPage() {
     }
   };
 
+  const handleLogout = async () => {
+    setLogoutBusy(true);
+    try {
+      await signOutFirebase();
+    } finally {
+      setLogoutBusy(false);
+    }
+  };
+
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A] font-body flex flex-col">
       <header className="w-full px-6 lg:px-8 py-4 flex flex-wrap items-center justify-between gap-4 border-b border-[#E2E8F0] bg-white">
@@ -60,22 +82,35 @@ export function LoginPage() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap" role="group" aria-label="Language switcher">
-          <Languages className="w-4 h-4 text-[#475569]" />
-          {(['en', 'so', 'am', 'ar'] as LanguageCode[]).map((code) => (
+        <div className="flex items-center gap-3 flex-wrap">
+          <div className="flex items-center gap-2 flex-wrap" role="group" aria-label="Language switcher">
+            <Languages className="w-4 h-4 text-[#475569]" />
+            {(['en', 'so', 'am', 'ar'] as LanguageCode[]).map((code) => (
+              <button
+                key={code}
+                type="button"
+                onClick={() => setLanguage(code)}
+                className={`px-2.5 py-1 rounded font-label text-label-md cursor-pointer transition-colors ${
+                  language === code
+                    ? 'bg-[#0F766E] text-white'
+                    : 'bg-[#F1F5F9] text-[#475569] hover:text-[#0F172A]'
+                }`}
+              >
+                {LANGUAGE_COPY[code].label}
+              </button>
+            ))}
+          </div>
+          {firebaseUser && (
             <button
-              key={code}
               type="button"
-              onClick={() => setLanguage(code)}
-              className={`px-2.5 py-1 rounded font-label text-label-md cursor-pointer transition-colors ${
-                language === code
-                  ? 'bg-[#0F766E] text-white'
-                  : 'bg-[#F1F5F9] text-[#475569] hover:text-[#0F172A]'
-              }`}
+              disabled={logoutBusy}
+              onClick={() => void handleLogout()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-[#DC2626]/40 bg-[#FEE2E2]/60 text-[#B91C1C] hover:bg-[#FEE2E2] font-label text-label-md cursor-pointer transition-colors disabled:opacity-60"
             >
-              {LANGUAGE_COPY[code].label}
+              <LogOut className="w-4 h-4" />
+              <span>{logoutBusy ? 'Signing out...' : 'Log Out'}</span>
             </button>
-          ))}
+          )}
         </div>
       </header>
 
@@ -92,12 +127,12 @@ export function LoginPage() {
 
           <div className="grid grid-cols-3 gap-4 pt-8 border-t border-[#00504A]">
             <div>
-              <p className="font-headline text-headline-lg tabular-nums">{1420 + students.length}</p>
-              <p className="font-body text-body-sm opacity-95">Active Students</p>
+              <p className="font-headline text-headline-lg tabular-nums">{students.length > 0 ? students.length : 'Live'}</p>
+              <p className="font-body text-body-sm opacity-95">Cloud Records</p>
             </div>
             <div>
-              <p className="font-headline text-headline-lg tabular-nums">94.6%</p>
-              <p className="font-body text-body-sm opacity-95">Today&apos;s Attendance</p>
+              <p className="font-headline text-headline-lg tabular-nums">{classes.length > 0 ? classes.length : 'Sync'}</p>
+              <p className="font-body text-body-sm opacity-95">Active Sync</p>
             </div>
             <div>
               <p className="font-headline text-headline-lg tabular-nums">4</p>
@@ -123,13 +158,35 @@ export function LoginPage() {
               </div>
             </div>
 
+            {firebaseUser && (
+              <div className="p-3.5 rounded border border-[#C9A227]/50 bg-[#FAF8F4] flex flex-col gap-2.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="font-label text-label-md text-[#0B3B36]">Currently signed in</p>
+                    <p className="font-body text-body-sm text-[#475569] truncate">
+                      {firebaseUser.email || 'Active portal session'}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={logoutBusy}
+                  onClick={() => void handleLogout()}
+                  className="inline-flex items-center justify-center gap-2 w-full px-3.5 py-2 rounded border border-[#DC2626]/40 bg-white text-[#B91C1C] hover:bg-[#FEE2E2]/60 font-label text-label-md cursor-pointer transition-colors disabled:opacity-60"
+                >
+                  <LogOut className="w-4 h-4" />
+                  <span>{logoutBusy ? 'Signing out...' : 'Log Out & Switch Account'}</span>
+                </button>
+              </div>
+            )}
+
             {authError && (
               <div
                 role="alert"
-                className="p-3 rounded border border-[#DC2626]/30 bg-[#FEE2E2] text-[#7F1D1D] text-body-sm flex items-start gap-2.5"
+                className="p-3 rounded border border-[#DC2626]/30 bg-[#FEE2E2] text-[#7F1D1D] text-body-sm flex items-start gap-2.5 break-words select-text"
               >
                 <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                <span>{authError}</span>
+                <span className="min-w-0 break-words">{authError}</span>
               </div>
             )}
 
@@ -153,7 +210,7 @@ export function LoginPage() {
                     required
                     value={username}
                     onChange={(e) => setUsername(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                    placeholder="e.g. 201420"
+                    placeholder="6-digit ID"
                     className="w-full pl-9 pr-3 py-2.5 rounded border border-[#CBD5E1] bg-white text-[#0F172A] font-mono text-body-md tracking-wider focus:outline-none focus:border-[#0F766E] focus:ring-1 focus:ring-[#0F766E]"
                   />
                 </div>
@@ -185,7 +242,7 @@ export function LoginPage() {
 
               {helpOpen && (
                 <div className="p-3 rounded bg-[#F1F5F9] border border-[#E2E8F0] text-body-sm text-[#475569]">
-                  Accounts are created by the School Admin under <strong>Accounts &amp; Logins</strong>. If you lost your password, ask the Admin to disable your old login and issue a new card.
+                  Accounts are created and managed by the School Admin under <strong>Accounts &amp; Logins</strong>. If you lost your password, ask the Admin to reset your password or issue a new login card.
                 </div>
               )}
 

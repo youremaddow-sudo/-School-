@@ -5,6 +5,7 @@ import {
   Plus,
   Printer,
   Search,
+  Trash2,
   X,
 } from 'lucide-react';
 import { useErp } from '../context/ErpContext';
@@ -17,6 +18,7 @@ export function FeesPaymentsPage() {
     selectedReceiptId,
     setSelectedReceiptId,
     recordFeePayment,
+    softDeletePayment,
     setSelectedStudentId,
     setCurrentPage,
     showToast,
@@ -25,17 +27,17 @@ export function FeesPaymentsPage() {
   const [filterStatus, setFilterStatus] = useState<'All' | 'Unpaid' | 'Partial'>('All');
   const [search, setSearch] = useState('');
   const [payModalOpen, setPayModalOpen] = useState(false);
-  const [payStudentId, setPayStudentId] = useState(feeLedger[0]?.studentId || 'stu-dawit');
-  const [payAmount, setPayAmount] = useState('4500');
+  const [payStudentId, setPayStudentId] = useState(feeLedger[0]?.studentId || '');
+  const [payAmount, setPayAmount] = useState('');
   const [payMethod, setPayMethod] = useState('Telebirr (Mobile Money)');
-  const [payReference, setPayReference] = useState('TB-90142');
-  const [payNote, setPayNote] = useState('Term 2 Tuition Payment');
+  const [payReference, setPayReference] = useState('');
+  const [payNote, setPayNote] = useState('Tuition Payment');
 
   const summary = useMemo(() => {
-    const collected = 2831050 + feeLedger.reduce((s, f) => s + f.paidAmount, 0);
-    const unpaid = feeLedger.reduce((s, f) => s + f.dueAmount, 0) + 305550;
-    const scholarships = 139500 + feeLedger.reduce((s, f) => s + f.discount, 0);
-    const fines = 12600 + feeLedger.reduce((s, f) => s + f.fine, 0);
+    const collected = feeLedger.reduce((s, f) => s + f.paidAmount, 0);
+    const unpaid = feeLedger.reduce((s, f) => s + f.dueAmount, 0);
+    const scholarships = feeLedger.reduce((s, f) => s + f.discount, 0);
+    const fines = feeLedger.reduce((s, f) => s + f.fine, 0);
     return { collected, unpaid, scholarships, fines };
   }, [feeLedger]);
 
@@ -88,8 +90,12 @@ export function FeesPaymentsPage() {
         </div>
         <button
           type="button"
-          onClick={() => openPayForStudent(feeLedger.find((f) => f.dueAmount > 0)?.studentId || 'stu-dawit', 4500)}
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded bg-[#0B3B36] hover:bg-[#134E48] text-white font-label text-label-lg cursor-pointer"
+          disabled={feeLedger.length === 0}
+          onClick={() => {
+            const target = feeLedger.find((f) => f.dueAmount > 0) || feeLedger[0];
+            if (target) openPayForStudent(target.studentId, target.dueAmount);
+          }}
+          className="inline-flex items-center gap-1.5 px-4 py-2 rounded bg-[#0B3B36] hover:bg-[#134E48] text-white font-label text-label-lg disabled:opacity-50 cursor-pointer"
         >
           <Plus className="w-4 h-4 text-[#E6C96A]" />
           <span>+ Record Payment</span>
@@ -320,6 +326,16 @@ export function FeesPaymentsPage() {
                 <span>SMS Receipt</span>
               </button>
             </div>
+            {(role === 'admin' || role === 'finance') && (
+              <button
+                type="button"
+                onClick={() => void softDeletePayment(activeReceipt.id)}
+                className="no-print inline-flex items-center justify-center gap-1.5 py-1.5 rounded border border-[#FEE2E2] bg-white hover:bg-[#FEE2E2]/50 text-[#DC2626] font-label text-label-sm cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Move Receipt to Recycle Bin</span>
+              </button>
+            )}
           </aside>
         )}
       </div>

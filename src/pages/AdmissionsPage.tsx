@@ -22,30 +22,31 @@ const STATUS_STYLE: Record<ApplicationStatus, string> = {
 };
 
 export function AdmissionsPage() {
-  const { applications, setApplications, enrollApplication, showToast, addAuditLog } = useErp();
+  const { classes, userProfile, applications, setApplications, saveApplicationToCloud, enrollApplication, showToast, addAuditLog } = useErp();
 
+  const activeClasses = useMemo(() => classes.filter((c) => !c.archived), [classes]);
   const [statusFilter, setStatusFilter] = useState<'All' | ApplicationStatus>('All');
   const [searchTerm, setSearchTerm] = useState('');
-  const [selectedAppId, setSelectedAppId] = useState<string>(applications[0]?.id || 'app-1');
+  const [selectedAppId, setSelectedAppId] = useState<string>(applications[0]?.id || '');
 
   // Modals / Drawers
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerStep, setDrawerStep] = useState(1);
   const [newForm, setNewForm] = useState({
     applicantName: '',
-    dob: '2010-05-12',
+    dob: '',
     gender: 'Female' as 'Female' | 'Male',
-    gradeApplying: 'Grade 10-A',
+    gradeApplying: activeClasses[0]?.name || '',
     shift: 'Morning' as 'Morning' | 'Afternoon',
     previousSchool: '',
     guardianName: '',
-    guardianPhone: '+251 915 ',
-    address: 'Kebele 04, Jigjiga',
-    testScore: 85,
+    guardianPhone: '+251 ',
+    address: '',
+    testScore: 0,
   });
 
   const [enrollModalOpen, setEnrollModalOpen] = useState(false);
-  const [enrollGrade, setEnrollGrade] = useState('Grade 10-A');
+  const [enrollGrade, setEnrollGrade] = useState('');
   const [enrollShift, setEnrollShift] = useState<'Morning' | 'Afternoon'>('Morning');
 
   const [rejectModalOpen, setRejectModalOpen] = useState(false);
@@ -81,7 +82,9 @@ export function AdmissionsPage() {
 
   const updateSelected = (patch: Partial<AdmissionApplication>) => {
     if (!selectedApp) return;
-    setApplications((prev) => prev.map((a) => (a.id === selectedApp.id ? { ...a, ...patch } : a)));
+    const updated: AdmissionApplication = { ...selectedApp, ...patch };
+    setApplications((prev) => prev.map((a) => (a.id === selectedApp.id ? updated : a)));
+    void saveApplicationToCloud(updated);
   };
 
   const toggleDoc = (docKey: keyof AdmissionApplication['docs']) => {
@@ -111,11 +114,12 @@ export function AdmissionsPage() {
   const confirmReject = (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedApp || !rejectReason.trim()) return;
+    const todayLabel = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
     updateSelected({
       status: 'Rejected',
       rejectionReason: rejectReason.trim(),
       history: [
-        { date: '17 Dec 2026', note: `Rejected: ${rejectReason.trim()}`, actor: 'Abdirahman M.' },
+        { date: todayLabel, note: `Rejected: ${rejectReason.trim()}`, actor: userProfile?.displayName || 'Admin' },
         ...selectedApp.history,
       ],
     });
@@ -128,32 +132,34 @@ export function AdmissionsPage() {
   const handleCreateApplication = (e: React.FormEvent) => {
     e.preventDefault();
     const id = `app-${Date.now()}`;
-    const refCode = `ADM-2026-${406 + applications.length}`;
+    const todayLabel = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+    const refCode = `ADM-${new Date().getFullYear()}-${String(101 + applications.length).padStart(3, '0')}`;
     const created: AdmissionApplication = {
       id,
       refCode,
       applicantName: newForm.applicantName || 'New Applicant',
       dob: newForm.dob,
       gender: newForm.gender,
-      gradeApplying: newForm.gradeApplying,
+      gradeApplying: newForm.gradeApplying || activeClasses[0]?.name || 'Unassigned',
       shift: newForm.shift,
-      previousSchool: newForm.previousSchool || 'Jigjiga Primary',
-      guardianName: newForm.guardianName || 'Guardian',
+      previousSchool: newForm.previousSchool || '',
+      guardianName: newForm.guardianName || '',
       guardianPhone: newForm.guardianPhone,
       address: newForm.address,
-      submittedDate: '17 Dec 2026',
+      submittedDate: todayLabel,
       status: 'New',
-      testScore: Number(newForm.testScore) || 80,
-      notes: 'Created via 4-step admissions desk wizard.',
-      docs: { birthCert: true, reportCard: true, immunization: false, photos: true },
-      history: [{ date: '17 Dec 2026', note: 'Submitted new application', actor: 'Admissions Desk' }],
+      testScore: Number(newForm.testScore) || 0,
+      notes: '',
+      docs: { birthCert: false, reportCard: false, immunization: false, photos: false },
+      history: [{ date: todayLabel, note: 'Submitted new application', actor: userProfile?.displayName || 'Admin' }],
     };
     setApplications((prev) => [created, ...prev]);
+    void saveApplicationToCloud(created);
     setSelectedAppId(id);
     setDrawerOpen(false);
     setDrawerStep(1);
     addAuditLog(`Created admission application ${created.applicantName} (${refCode})`, 'Admissions');
-    showToast(`Application ${refCode} for ${created.applicantName} created.`);
+    showToast(`Application ${refCode} for ${created.applicantName} saved.`);
   };
 
   const handleExportCsv = () => {

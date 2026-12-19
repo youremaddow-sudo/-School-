@@ -116,7 +116,7 @@ service cloud.firestore {
 
     function isValidPortalAccount(data, accountId) {
       return data.keys().hasAll(['uid', 'personId', 'fullName', 'roleType', 'subLabel', 'username', 'password', 'status', 'lastLogin', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['uid', 'personId', 'fullName', 'roleType', 'subLabel', 'username', 'password', 'status', 'classId', 'studentId', 'lastLogin', 'note', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'personId', 'fullName', 'roleType', 'subLabel', 'username', 'password', 'status', 'classId', 'studentId', 'lastLogin', 'note', 'deleted', 'deletedAt', 'deletedBy', 'createdAt', 'updatedAt']) &&
         data.uid is string && data.uid == accountId && isValidId(data.uid) &&
         data.personId is string && data.personId.size() >= 1 && data.personId.size() <= 128 &&
         data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120 &&
@@ -128,6 +128,9 @@ service cloud.firestore {
         (!('classId' in data) || (data.classId is string && data.classId.size() <= 64)) &&
         (!('studentId' in data) || (data.studentId is string && data.studentId.size() <= 128)) &&
         (!('note' in data) || (data.note is string && data.note.size() <= 240)) &&
+        (!('deleted' in data) || data.deleted is bool) &&
+        (!('deletedAt' in data) || (data.deletedAt is string && data.deletedAt.size() <= 64)) &&
+        (!('deletedBy' in data) || (data.deletedBy is string && data.deletedBy.size() <= 120)) &&
         data.lastLogin is string && data.lastLogin.size() <= 60 &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -135,20 +138,28 @@ service cloud.firestore {
 
     function isValidClassDoc(data, classId) {
       return data.keys().hasAll(['id', 'name', 'shift', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['id', 'name', 'shift', 'teacherUid', 'teacherName', 'room', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'name', 'levelType', 'gradeName', 'section', 'shift', 'teacherUid', 'teacherName', 'capacity', 'room', 'archived', 'deleted', 'deletedAt', 'deletedBy', 'createdAt', 'updatedAt']) &&
         data.id is string && data.id == classId && isValidId(data.id) &&
         data.name is string && data.name.size() >= 1 && data.name.size() <= 64 &&
+        (!('levelType' in data) || data.levelType in ['KG', 'Primary', 'Secondary', 'Custom']) &&
+        (!('gradeName' in data) || (data.gradeName is string && data.gradeName.size() >= 1 && data.gradeName.size() <= 48)) &&
+        (!('section' in data) || (data.section is string && data.section.size() <= 16)) &&
         data.shift in ['Morning', 'Afternoon'] &&
         (!('teacherUid' in data) || (data.teacherUid is string && data.teacherUid.size() <= 128)) &&
         (!('teacherName' in data) || (data.teacherName is string && data.teacherName.size() <= 120)) &&
+        (!('capacity' in data) || (data.capacity is number && data.capacity >= 0 && data.capacity <= 500)) &&
         (!('room' in data) || (data.room is string && data.room.size() <= 40)) &&
+        (!('archived' in data) || data.archived is bool) &&
+        (!('deleted' in data) || data.deleted is bool) &&
+        (!('deletedAt' in data) || (data.deletedAt is string && data.deletedAt.size() <= 64)) &&
+        (!('deletedBy' in data) || (data.deletedBy is string && data.deletedBy.size() <= 120)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
 
     function isValidStudent(data, studentId) {
       return data.keys().hasAll(['studentId', 'studentCode', 'fullName', 'classId', 'grade', 'shift', 'status', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['studentId', 'studentCode', 'fullName', 'classId', 'grade', 'sheetId', 'shift', 'status', 'gender', 'dob', 'guardianName', 'guardianPhone', 'guardianRelation', 'address', 'attendancePct', 'averageScore', 'customFields', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['studentId', 'studentCode', 'fullName', 'classId', 'grade', 'sheetId', 'shift', 'status', 'gender', 'dob', 'guardianName', 'guardianPhone', 'guardianRelation', 'address', 'previousSchool', 'avatarUrl', 'attendancePct', 'averageScore', 'customFields', 'history', 'deleted', 'deletedAt', 'deletedBy', 'createdAt', 'updatedAt']) &&
         data.studentId is string && data.studentId == studentId && isValidId(data.studentId) &&
         data.studentCode is string && data.studentCode.size() >= 1 && data.studentCode.size() <= 32 &&
         data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120 &&
@@ -163,9 +174,15 @@ service cloud.firestore {
         (!('guardianPhone' in data) || (data.guardianPhone is string && data.guardianPhone.size() <= 40)) &&
         (!('guardianRelation' in data) || (data.guardianRelation is string && data.guardianRelation.size() <= 40)) &&
         (!('address' in data) || (data.address is string && data.address.size() <= 240)) &&
+        (!('previousSchool' in data) || (data.previousSchool is string && data.previousSchool.size() <= 160)) &&
+        (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 220000)) &&
         (!('attendancePct' in data) || (data.attendancePct is number && data.attendancePct >= 0 && data.attendancePct <= 100)) &&
         (!('averageScore' in data) || (data.averageScore is number && data.averageScore >= 0 && data.averageScore <= 100)) &&
         (!('customFields' in data) || data.customFields is map) &&
+        (!('history' in data) || data.history is list) &&
+        (!('deleted' in data) || data.deleted is bool) &&
+        (!('deletedAt' in data) || (data.deletedAt is string && data.deletedAt.size() <= 64)) &&
+        (!('deletedBy' in data) || (data.deletedBy is string && data.deletedBy.size() <= 120)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -187,7 +204,7 @@ service cloud.firestore {
 
     function isValidGradeSheet(data, sheetId) {
       return data.keys().hasAll(['id', 'name', 'classId', 'className', 'term', 'stage', 'subjects', 'rows', 'updatedAt']) &&
-        data.keys().hasOnly(['id', 'name', 'classId', 'className', 'term', 'stage', 'subjects', 'rows', 'updatedBy', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'name', 'classId', 'className', 'term', 'stage', 'subjects', 'rows', 'updatedBy', 'deleted', 'deletedAt', 'deletedBy', 'updatedAt']) &&
         data.id is string && data.id == sheetId && isValidId(data.id) &&
         data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
         data.classId is string && isValidId(data.classId) &&
@@ -197,6 +214,9 @@ service cloud.firestore {
         data.subjects is list &&
         data.rows is list &&
         (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 128)) &&
+        (!('deleted' in data) || data.deleted is bool) &&
+        (!('deletedAt' in data) || (data.deletedAt is string && data.deletedAt.size() <= 64)) &&
+        (!('deletedBy' in data) || (data.deletedBy is string && data.deletedBy.size() <= 120)) &&
         data.updatedAt is timestamp;
     }
 
@@ -264,7 +284,7 @@ service cloud.firestore {
 
     function isValidPayment(data, paymentId) {
       return data.keys().hasAll(['id', 'receiptNo', 'studentId', 'studentName', 'studentCode', 'grade', 'amount', 'method', 'reference', 'dateLabel', 'lineItem', 'discount', 'verified', 'createdAt']) &&
-        data.keys().hasOnly(['id', 'receiptNo', 'studentId', 'studentName', 'studentCode', 'grade', 'classId', 'amount', 'method', 'reference', 'dateLabel', 'lineItem', 'discount', 'verified', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'receiptNo', 'studentId', 'studentName', 'studentCode', 'grade', 'classId', 'amount', 'method', 'reference', 'dateLabel', 'lineItem', 'discount', 'verified', 'deleted', 'deletedAt', 'deletedBy', 'createdAt']) &&
         data.id is string && data.id == paymentId && isValidId(data.id) &&
         data.receiptNo is string && data.receiptNo.size() >= 1 && data.receiptNo.size() <= 40 &&
         data.studentId is string && isValidId(data.studentId) &&
@@ -279,6 +299,9 @@ service cloud.firestore {
         data.lineItem is string && data.lineItem.size() <= 160 &&
         data.discount is number && data.discount >= 0 &&
         data.verified is bool &&
+        (!('deleted' in data) || data.deleted is bool) &&
+        (!('deletedAt' in data) || (data.deletedAt is string && data.deletedAt.size() <= 64)) &&
+        (!('deletedBy' in data) || (data.deletedBy is string && data.deletedBy.size() <= 120)) &&
         data.createdAt is timestamp;
     }
 
@@ -400,9 +423,18 @@ service cloud.firestore {
 
     // ---------------------------------------------------------
     // 4. Classes (/classes/{classId})
+    //    Admin: full CRUD (create/edit/archive/assign teacher).
+    //    Teacher & Student: read ONLY their own assigned classId.
     // ---------------------------------------------------------
     match /classes/{classId} {
-      allow get, list: if isActiveUser();
+      allow get: if isValidId(classId) && (
+        isAdmin() ||
+        (isTeacher() && classId == myClassId()) ||
+        (isStudent() && classId == myClassId())
+      );
+      allow list: if isAdmin() ||
+        (isTeacher() && existing().id == myClassId()) ||
+        (isStudent() && existing().id == myClassId());
       allow create: if isAdmin() && isValidId(classId) &&
         isValidClassDoc(incoming(), classId) &&
         incoming().createdAt == request.time &&
@@ -444,10 +476,7 @@ service cloud.firestore {
           isAdmin() ||
           (isTeacher() && existing().classId == myClassId() && incoming().classId == myClassId())
         );
-      allow delete: if isValidId(studentId) && (
-        isAdmin() ||
-        (isTeacher() && existing().classId == myClassId())
-      );
+      allow delete: if isAdmin() && isValidId(studentId);
     }
 
     // ---------------------------------------------------------

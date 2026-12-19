@@ -9,18 +9,25 @@ import {
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
+  updateEmail,
+  updatePassword,
 } from 'firebase/auth';
 import {
   addDoc,
   collection,
   deleteDoc,
   doc,
+  DocumentReference,
+  DocumentSnapshot,
   getDoc,
   getDocFromServer,
   getDocs,
   getFirestore,
+  initializeFirestore,
   limit,
   onSnapshot,
+  persistentLocalCache,
+  persistentMultipleTabManager,
   query,
   runTransaction,
   serverTimestamp,
@@ -28,13 +35,47 @@ import {
   updateDoc,
   where,
   writeBatch,
+  type Firestore,
 } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
 import firebaseConfig from '../firebase-applet-config.json';
 
 const app = getApps().find((a) => a.name === '[DEFAULT]') || initializeApp(firebaseConfig);
 
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+function createFirestoreInstance(): Firestore {
+  try {
+    return initializeFirestore(
+      app,
+      {
+        localCache: persistentLocalCache({
+          tabManager: persistentMultipleTabManager(),
+        }),
+        experimentalForceLongPolling: true,
+        experimentalLongPollingOptions: {
+          timeoutSeconds: 20,
+        },
+      },
+      firebaseConfig.firestoreDatabaseId
+    );
+  } catch {
+    try {
+      return initializeFirestore(
+        app,
+        {
+          experimentalForceLongPolling: true,
+          experimentalLongPollingOptions: {
+            timeoutSeconds: 20,
+          },
+        },
+        firebaseConfig.firestoreDatabaseId
+      );
+    } catch {
+      return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+    }
+  }
+}
+
+export const db = createFirestoreInstance();
 export const auth = getAuth(app);
 export const storage = getStorage(app);
 export const googleProvider = new GoogleAuthProvider();
@@ -57,6 +98,16 @@ export async function getSecondaryAuth() {
     // Fallback gracefully if persistence is already configured
   }
   return secondaryAuth;
+}
+
+export async function signOutSecondaryIfInitialized(): Promise<void> {
+  const secondaryApp = getApps().find((a) => a.name === SECONDARY_APP_NAME);
+  if (!secondaryApp) return;
+  try {
+    await signOut(getAuth(secondaryApp));
+  } catch {
+    // Ignore secondary sign-out errors
+  }
 }
 
 export enum OperationType {
@@ -111,12 +162,48 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
+export function isOfflineError(error: unknown): boolean {
+  const msg = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code || '').toLowerCase()
+      : '';
+  return (
+    code === 'unavailable' ||
+    code === 'deadline-exceeded' ||
+    msg.includes('client is offline') ||
+    msg.includes('could not reach cloud firestore backend') ||
+    msg.includes('network-request-failed') ||
+    msg.includes('failed to fetch')
+  );
+}
+
+export async function getDocWithRetry(
+  ref: DocumentReference,
+  maxAttempts = 3
+): Promise<DocumentSnapshot> {
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      return await getDoc(ref);
+    } catch (err) {
+      lastError = err;
+      if (!isOfflineError(err) || attempt === maxAttempts) {
+        throw err;
+      }
+      await new Promise((resolve) => setTimeout(resolve, attempt * 900));
+    }
+  }
+  throw lastError;
+}
+
 export async function testConnection(): Promise<void> {
+  if (!auth.currentUser) return;
   try {
     await getDocFromServer(doc(db, 'config', 'admin'));
   } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
+    if (isOfflineError(error)) {
+      console.warn('Firestore backend unreachable during connection check.');
     }
   }
 }
@@ -130,6 +217,8 @@ export {
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
+  updateEmail,
+  updatePassword,
   onAuthStateChanged,
   addDoc,
   doc,

@@ -15,7 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { useErp } from '../context/ErpContext';
-import { PortalAccount, SCHOOL_CLASS_OPTIONS } from '../types/erp';
+import { PortalAccount } from '../types/erp';
 
 function sixDigits() {
   return String(Math.floor(100000 + Math.random() * 900000));
@@ -23,15 +23,19 @@ function sixDigits() {
 
 export function AccountsLoginsPage() {
   const {
+    classes,
     portalAccounts,
     createPortalAccount,
     togglePortalAccountStatus,
     assignPortalAccountClass,
     updatePortalAccountUsername,
-    updatePortalAccountResetNote,
+    resetPortalAccountPassword,
     students,
+    setCurrentPage,
     showToast,
   } = useErp();
+
+  const activeClasses = useMemo(() => classes.filter((c) => !c.archived), [classes]);
 
   const [roleTab, setRoleTab] = useState<'teacher' | 'finance' | 'student'>('teacher');
   const [search, setSearch] = useState('');
@@ -43,7 +47,7 @@ export function AccountsLoginsPage() {
   const [createError, setCreateError] = useState<string | null>(null);
   const [newName, setNewName] = useState('');
   const [newRoleType, setNewRoleType] = useState<'teacher' | 'finance' | 'student'>('teacher');
-  const [newClassId, setNewClassId] = useState<string>(SCHOOL_CLASS_OPTIONS[0].id);
+  const [newClassId, setNewClassId] = useState<string>('');
   const [newStudentId, setNewStudentId] = useState<string>('');
   const [newUsername, setNewUsername] = useState(sixDigits());
   const [newPassword, setNewPassword] = useState(sixDigits());
@@ -52,7 +56,8 @@ export function AccountsLoginsPage() {
   const [editUsernameVal, setEditUsernameVal] = useState('');
 
   const [resetAcc, setResetAcc] = useState<PortalAccount | null>(null);
-  const [resetNote, setResetNote] = useState('');
+  const [resetPasswordVal, setResetPasswordVal] = useState('');
+  const [resetBusy, setResetBusy] = useState(false);
 
   const [printModalOpen, setPrintModalOpen] = useState(false);
   const [printSingleId, setPrintSingleId] = useState<string | null>(null);
@@ -100,8 +105,13 @@ export function AccountsLoginsPage() {
       setCreateError('Full name is required.');
       return;
     }
-    const clsObj = SCHOOL_CLASS_OPTIONS.find((c) => c.id === newClassId);
-    const subLabel = newRoleType === 'finance' ? 'Finance & Bursar Office' : clsObj?.name || newClassId;
+    const effectiveClassId = newClassId || activeClasses[0]?.id || '';
+    if (newRoleType !== 'finance' && !effectiveClassId) {
+      setCreateError('Create a class on the Classes page first before assigning a teacher or student.');
+      return;
+    }
+    const clsObj = activeClasses.find((c) => c.id === effectiveClassId);
+    const subLabel = newRoleType === 'finance' ? 'Finance & Bursar Office' : clsObj?.name || effectiveClassId;
 
     setCreating(true);
     try {
@@ -110,7 +120,7 @@ export function AccountsLoginsPage() {
         roleType: newRoleType,
         username: newUsername,
         password: newPassword,
-        classId: newRoleType === 'finance' ? '' : newClassId,
+        classId: newRoleType === 'finance' ? '' : effectiveClassId,
         studentId: newRoleType === 'student' ? newStudentId || undefined : undefined,
         subLabel,
       });
@@ -139,12 +149,23 @@ export function AccountsLoginsPage() {
     setEditUsernameAcc(null);
   };
 
-  const saveResetNote = async (e: React.FormEvent) => {
+  const handleResetPassword = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!resetAcc) return;
-    await updatePortalAccountResetNote(resetAcc, resetNote || 'Reset requested — disable and reissue login.');
-    setResetAcc(null);
-    setResetNote('');
+    if (resetPasswordVal.trim().length < 6) {
+      showToast('New password must be at least 6 characters.', 'warning');
+      return;
+    }
+    setResetBusy(true);
+    try {
+      const res = await resetPortalAccountPassword(resetAcc, resetPasswordVal.trim());
+      if (res.ok) {
+        setResetAcc(null);
+        setResetPasswordVal('');
+      }
+    } finally {
+      setResetBusy(false);
+    }
   };
 
   const cardsToPrint = printSingleId
@@ -187,6 +208,7 @@ export function AccountsLoginsPage() {
             onClick={() => {
               setCreateError(null);
               setNewRoleType(roleTab);
+              setNewClassId(activeClasses[0]?.id || '');
               setCreateOpen(true);
             }}
             className="inline-flex items-center gap-2 px-4 py-2 rounded bg-[#0B3B36] hover:bg-[#134E48] text-white font-label text-label-md cursor-pointer shadow-sm"
@@ -268,7 +290,7 @@ export function AccountsLoginsPage() {
                 className="px-3 py-1.5 rounded border border-[#E8E3D9] bg-white text-label-md"
               >
                 <option value="All">All Classes</option>
-                {SCHOOL_CLASS_OPTIONS.map((cls) => (
+                {activeClasses.map((cls) => (
                   <option key={cls.id} value={cls.id}>
                     {cls.name}
                   </option>
@@ -319,18 +341,23 @@ export function AccountsLoginsPage() {
                       </td>
                       {roleTab !== 'finance' && (
                         <td className="px-4 py-3">
-                          <select
-                            aria-label={`Assign class for ${acc.fullName}`}
-                            value={acc.classId || SCHOOL_CLASS_OPTIONS[0].id}
-                            onChange={(e) => void assignPortalAccountClass(acc, e.target.value)}
-                            className="px-2.5 py-1 rounded border border-[#E8E3D9] bg-white font-label text-label-sm text-[#0B3B36]"
-                          >
-                            {SCHOOL_CLASS_OPTIONS.map((cls) => (
-                              <option key={cls.id} value={cls.id}>
-                                {cls.name}
-                              </option>
-                            ))}
-                          </select>
+                          {activeClasses.length === 0 ? (
+                            <span className="text-xs text-amber-700 font-medium">{acc.subLabel || 'No classes yet'}</span>
+                          ) : (
+                            <select
+                              aria-label={`Assign class for ${acc.fullName}`}
+                              value={acc.classId || ''}
+                              onChange={(e) => void assignPortalAccountClass(acc, e.target.value)}
+                              className="px-2.5 py-1 rounded border border-[#E8E3D9] bg-white font-label text-label-sm text-[#0B3B36]"
+                            >
+                              {!acc.classId && <option value="">Select class...</option>}
+                              {activeClasses.map((cls) => (
+                                <option key={cls.id} value={cls.id}>
+                                  {cls.name}
+                                </option>
+                              ))}
+                            </select>
+                          )}
                         </td>
                       )}
                       <td className="px-4 py-3 font-mono font-semibold text-[#0B3B36]">
@@ -388,11 +415,11 @@ export function AccountsLoginsPage() {
                             type="button"
                             onClick={() => {
                               setResetAcc(acc);
-                              setResetNote(acc.note || '');
+                              setResetPasswordVal(sixDigits());
                             }}
                             className="px-2.5 py-1 rounded border border-[#E8E3D9] hover:bg-[#FAF8F4] font-label text-label-sm cursor-pointer"
                           >
-                            Reset Note
+                            Reset Password
                           </button>
                           <button
                             type="button"
@@ -434,7 +461,10 @@ export function AccountsLoginsPage() {
             </div>
 
             {createError && (
-              <div className="p-2.5 rounded border border-[#DC2626]/30 bg-[#FEE2E2] text-[#7F1D1D] text-body-sm">
+              <div
+                role="alert"
+                className="p-2.5 rounded border border-[#DC2626]/30 bg-[#FEE2E2] text-[#7F1D1D] text-body-sm break-words select-text"
+              >
                 {createError}
               </div>
             )}
@@ -468,17 +498,30 @@ export function AccountsLoginsPage() {
               {newRoleType !== 'finance' ? (
                 <label className="flex flex-col gap-1">
                   <span className="font-label text-label-sm text-[#475569]">Assigned Class</span>
-                  <select
-                    value={newClassId}
-                    onChange={(e) => setNewClassId(e.target.value)}
-                    className="px-3 py-2 rounded border border-[#E8E3D9] bg-white"
-                  >
-                    {SCHOOL_CLASS_OPTIONS.map((cls) => (
-                      <option key={cls.id} value={cls.id}>
-                        {cls.name}
-                      </option>
-                    ))}
-                  </select>
+                  {activeClasses.length === 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCreateOpen(false);
+                        setCurrentPage('classes');
+                      }}
+                      className="px-3 py-2 rounded border border-amber-300 bg-amber-50 text-xs font-semibold text-amber-900 text-left cursor-pointer"
+                    >
+                      Create a class first →
+                    </button>
+                  ) : (
+                    <select
+                      value={newClassId || activeClasses[0]?.id || ''}
+                      onChange={(e) => setNewClassId(e.target.value)}
+                      className="px-3 py-2 rounded border border-[#E8E3D9] bg-white"
+                    >
+                      {activeClasses.map((cls) => (
+                        <option key={cls.id} value={cls.id}>
+                          {cls.name}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                 </label>
               ) : (
                 <div className="flex flex-col gap-1">
@@ -501,7 +544,7 @@ export function AccountsLoginsPage() {
                     const match = students.find((s) => s.id === id);
                     if (match) {
                       setNewName(match.fullName);
-                      const cls = SCHOOL_CLASS_OPTIONS.find((c) => c.name === match.grade);
+                      const cls = activeClasses.find((c) => c.id === match.classId || c.name === match.grade);
                       if (cls) setNewClassId(cls.id);
                     }
                   }}
@@ -584,7 +627,7 @@ export function AccountsLoginsPage() {
           >
             <h3 className="font-headline text-headline-sm text-[#0B3B36]">Edit Display Username</h3>
             <p className="text-[12px] text-[#667370]">
-              Updates Firestore metadata. To change the Auth sign-in email without a server, disable this account and issue a new login.
+              Updates the 6-digit login username and account email.
             </p>
             <input
               type="text"
@@ -609,38 +652,50 @@ export function AccountsLoginsPage() {
         </div>
       )}
 
-      {/* Password Reset Note Modal */}
+      {/* Reset Password Modal */}
       {resetAcc && (
         <div className="fixed inset-0 bg-black/45 z-50 flex items-center justify-center p-4">
           <form
-            onSubmit={(e) => void saveResetNote(e)}
+            onSubmit={(e) => void handleResetPassword(e)}
             className="w-full max-w-sm bg-white rounded-md border border-[#E8E3D9] p-5 flex flex-col gap-3"
           >
-            <h3 className="font-headline text-headline-sm text-[#0B3B36]">Password Reset Guidance</h3>
+            <h3 className="font-headline text-headline-sm text-[#0B3B36]">Reset Password</h3>
             <p className="text-body-sm text-[#556360]">
-              Because Fatuga runs without a backend Admin SDK, browsers cannot directly overwrite another user&apos;s Firebase Auth password. To rotate credentials for <strong>{resetAcc.fullName}</strong>:
+              Set a new password (at least 6 characters) for <strong>{resetAcc.fullName}</strong> ({resetAcc.username}).
             </p>
-            <ol className="list-decimal pl-5 text-[12px] text-[#556360] space-y-1">
-              <li>Click <strong>Active</strong> to switch this account to <strong>Disabled</strong>.</li>
-              <li>Create a fresh 6-digit login and print the new card.</li>
-            </ol>
-            <input
-              type="text"
-              value={resetNote}
-              onChange={(e) => setResetNote(e.target.value)}
-              placeholder="Optional admin note..."
-              className="px-3 py-2 rounded border border-[#E8E3D9] text-body-sm"
-            />
-            <div className="flex justify-end gap-2">
+            <div className="flex gap-1.5">
+              <input
+                type="text"
+                required
+                minLength={6}
+                value={resetPasswordVal}
+                onChange={(e) => setResetPasswordVal(e.target.value)}
+                placeholder="New password"
+                className="flex-1 px-3 py-2 rounded border border-[#E8E3D9] font-mono text-body-sm"
+              />
+              <button
+                type="button"
+                onClick={() => setResetPasswordVal(sixDigits())}
+                className="p-2 rounded border border-[#E8E3D9] cursor-pointer"
+                title="Generate 6-digit password"
+              >
+                <RefreshCw className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex justify-end gap-2 pt-1">
               <button
                 type="button"
                 onClick={() => setResetAcc(null)}
                 className="px-3 py-1.5 rounded border border-[#E8E3D9] cursor-pointer"
               >
-                Close
+                Cancel
               </button>
-              <button type="submit" className="px-3 py-1.5 rounded bg-[#0B3B36] text-white font-label cursor-pointer">
-                Save Note
+              <button
+                type="submit"
+                disabled={resetBusy}
+                className="px-3 py-1.5 rounded bg-[#0B3B36] text-white font-label disabled:opacity-60 cursor-pointer"
+              >
+                {resetBusy ? 'Updating...' : 'Save New Password'}
               </button>
             </div>
           </form>

@@ -17,8 +17,10 @@ export function ReportsSettingsPage() {
   const {
     role,
     userProfile,
+    classes,
     settings,
     setSettings,
+    saveSettingsToCloud,
     feeLedger,
     transactions,
     attendanceRecords,
@@ -47,7 +49,7 @@ export function ReportsSettingsPage() {
     isTeacher ? 'attendance' : 'defaulters'
   );
   const [classFilter, setClassFilter] = useState<string>(userProfile?.classId || 'All');
-  const [selectedStudentCardId, setSelectedStudentCardId] = useState<string>(students[0]?.id || 'stu-halima');
+  const [selectedStudentCardId, setSelectedStudentCardId] = useState<string>(students[0]?.id || '');
   const [newFeeTag, setNewFeeTag] = useState('');
   const [newUserName, setNewUserName] = useState('');
   const [newUserEmail, setNewUserEmail] = useState('');
@@ -87,18 +89,19 @@ export function ReportsSettingsPage() {
   const handleAddFeeTag = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newFeeTag.trim()) return;
-    setSettings((prev) => ({ ...prev, feeTypes: [...prev.feeTypes, newFeeTag.trim()] }));
+    const next = { ...settings, feeTypes: [...settings.feeTypes, newFeeTag.trim()] };
+    setSettings(next);
+    void saveSettingsToCloud(next);
     setNewFeeTag('');
-    showToast('Added fee type tag.');
   };
 
   const handleAddSystemUser = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newUserName.trim() || !newUserEmail.trim()) return;
-    setSettings((prev) => ({
-      ...prev,
+    const next = {
+      ...settings,
       systemUsers: [
-        ...prev.systemUsers,
+        ...settings.systemUsers,
         {
           id: `su-${Date.now()}`,
           name: newUserName.trim(),
@@ -107,11 +110,12 @@ export function ReportsSettingsPage() {
           active: true,
         },
       ],
-    }));
+    };
+    setSettings(next);
+    void saveSettingsToCloud(next);
     addAuditLog(`Added system user ${newUserName.trim()} (${newUserRole})`, 'Settings');
     setNewUserName('');
     setNewUserEmail('');
-    showToast('Added system user.');
   };
 
   return (
@@ -195,9 +199,11 @@ export function ReportsSettingsPage() {
                   className="px-3 py-1.5 rounded border border-[#E8E3D9] bg-[#FAF8F4] text-label-md"
                 >
                   <option value="All">All Classes</option>
-                  <option value="Grade 10-A">Grade 10-A</option>
-                  <option value="Grade 8-B">Grade 8-B</option>
-                  <option value="Grade 11-A">Grade 11-A</option>
+                  {classes.filter((c) => !c.archived).map((cls) => (
+                    <option key={cls.id} value={cls.name}>
+                      {cls.name}
+                    </option>
+                  ))}
                 </select>
               </div>
               <div className="flex items-center gap-2">
@@ -418,7 +424,7 @@ export function ReportsSettingsPage() {
             </label>
             <button
               type="button"
-              onClick={() => showToast('Saved school configuration & dual calendar settings.')}
+              onClick={() => void saveSettingsToCloud(settings)}
               className="w-fit px-4 py-2 rounded bg-[#0B3B36] text-white font-label text-label-md cursor-pointer"
             >
               Save Profile Settings
@@ -436,9 +442,11 @@ export function ReportsSettingsPage() {
                   <span>{tag}</span>
                   <button
                     type="button"
-                    onClick={() =>
-                      setSettings((prev) => ({ ...prev, feeTypes: prev.feeTypes.filter((t) => t !== tag) }))
-                    }
+                    onClick={() => {
+                      const next = { ...settings, feeTypes: settings.feeTypes.filter((t) => t !== tag) };
+                      setSettings(next);
+                      void saveSettingsToCloud(next);
+                    }}
                     className="text-[#DC2626] cursor-pointer"
                   >
                     <Trash2 className="w-3 h-3" />

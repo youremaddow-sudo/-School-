@@ -12,12 +12,13 @@ import { useErp } from '../context/ErpContext';
 import { TimetableSlot, toClassId } from '../types/erp';
 
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
-const CLASSES = ['Grade 10-A', 'Grade 8-B', 'Grade 11-A', 'Grade 9-A'];
 const SUBJECTS = ['Mathematics', 'Physics', 'Chemistry', 'Biology', 'English', 'Somali', 'Arabic', 'History'];
 
 export function ClassesTimetablePage() {
   const {
     role,
+    classes,
+    portalAccounts,
     periods,
     setPeriods,
     timetableSlots,
@@ -29,9 +30,17 @@ export function ClassesTimetablePage() {
     addAuditLog,
   } = useErp();
 
+  const liveClassNames = useMemo(
+    () => classes.filter((c) => !c.archived).map((c) => c.name),
+    [classes]
+  );
+
   const [viewMode, setViewMode] = useState<'classes' | 'teachers'>('classes');
   const [selectedDay, setSelectedDay] = useState<string>('Mon');
-  const [selectedClass, setSelectedClass] = useState<string>('Grade 10-A');
+  const [selectedClassRaw, setSelectedClass] = useState<string>('');
+  const selectedClass = liveClassNames.includes(selectedClassRaw)
+    ? selectedClassRaw
+    : liveClassNames[0] || '';
 
   const [editingCell, setEditingCell] = useState<{
     day: string;
@@ -101,16 +110,21 @@ export function ClassesTimetablePage() {
     e.preventDefault();
     if (!editingCell) return;
     const teacher = staff.find((s) => s.id === formTeacherId) || teachersList[0];
-    const teacherName = teacher ? teacher.fullName : 'Selamawit K.';
+    const teacherName = teacher ? teacher.fullName : 'TBA';
+    const matchedTeacherAccount = portalAccounts.find(
+      (a) => a.roleType === 'teacher' && a.fullName.toLowerCase() === teacherName.toLowerCase()
+    );
+    const matchedClassObj = classes.find((c) => c.name === editingCell.className);
 
     const newSlot: TimetableSlot = {
       id: `tt-${Date.now()}`,
       day: editingCell.day,
       periodId: editingCell.periodId,
-      classId: toClassId(editingCell.className),
+      classId: matchedClassObj?.id || toClassId(editingCell.className),
       className: editingCell.className,
       subject: formSubject,
       teacherId: formTeacherId,
+      teacherUid: matchedTeacherAccount?.uid || matchedClassObj?.teacherUid || undefined,
       teacherName,
       room: formRoom,
     };
@@ -269,11 +283,15 @@ export function ClassesTimetablePage() {
               onChange={(e) => setSelectedClass(e.target.value)}
               className="px-3 py-1.5 rounded border border-[#E8E3D9] bg-white font-label text-label-md text-[#0B3B36]"
             >
-              {CLASSES.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
+              {liveClassNames.length === 0 ? (
+                <option value="">No classes yet</option>
+              ) : (
+                liveClassNames.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))
+              )}
             </select>
           ) : (
             <div className="flex items-center gap-1">
@@ -466,7 +484,7 @@ export function ClassesTimetablePage() {
                 onChange={(e) => setEditingCell({ ...editingCell, className: e.target.value })}
                 className="px-3 py-2 rounded border border-[#E8E3D9]"
               >
-                {CLASSES.map((c) => (
+                {liveClassNames.map((c) => (
                   <option key={c}>{c}</option>
                 ))}
               </select>

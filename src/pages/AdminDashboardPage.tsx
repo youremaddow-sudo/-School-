@@ -13,139 +13,240 @@ import {
   X,
 } from 'lucide-react';
 import { useErp } from '../context/ErpContext';
-import { HALIMA_PORTRAIT_URL, LANGUAGE_COPY } from '../data/seedData';
-import { AppPage } from '../types/erp';
+import { LANGUAGE_COPY } from '../data/seedData';
+import { AppPage, toClassId } from '../types/erp';
 
-type ChartRange = 'weekly' | 'monthly' | 'yearly';
-
-const FINANCIAL_SERIES: Record<
-  ChartRange,
-  { labels: string[]; collected: number[]; expenses: number[] }
-> = {
-  weekly: {
-    labels: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
-    collected: [185000, 240000, 198000, 312000, 275000, 140000],
-    expenses: [92000, 110000, 84000, 134000, 128000, 56000],
-  },
-  monthly: {
-    labels: ['Meskerem', 'Tikimt', 'Hidar', 'Tahsas', 'Tir', 'Yekatit'],
-    collected: [1420000, 1680000, 2110000, 2840500, 2490000, 2650000],
-    expenses: [890000, 940000, 1120000, 1390000, 1180000, 1240000],
-  },
-  yearly: {
-    labels: ['2022', '2023', '2024', '2025', '2026', '2027P'],
-    collected: [6200000, 7450000, 8820000, 10200000, 11840000, 13100000],
-    expenses: [4900000, 5600000, 6100000, 7250000, 8100000, 8650000],
-  },
-};
+type ChartRange = 'inflow' | 'outflow' | 'net';
 
 export function AdminDashboardPage() {
   const {
     language,
+    classes,
     students,
     applications,
     feeLedger,
+    receipts,
     expenses,
+    transactions,
     leaveRequests,
     gradebookSheets,
+    attendanceRecords,
     postAnnouncement,
     setCurrentPage,
     setSelectedStudentId,
-    showToast,
-    addAuditLog,
   } = useErp();
 
-  const [chartRange, setChartRange] = useState<ChartRange>('monthly');
-  const [hoverIdx, setHoverIdx] = useState<number | null>(3);
+  const [chartRange, setChartRange] = useState<ChartRange>('inflow');
   const [announceOpen, setAnnounceOpen] = useState<boolean>(false);
   const [announceAudience, setAnnounceAudience] = useState<string>('All Parents & Guardians');
-  const [announceTitle, setAnnounceTitle] = useState<string>('Term 2 Mid-Term Reports & Fee Reminder');
-  const [announceMessage, setAnnounceMessage] = useState<string>(
-    'Assalamu Alaikum / Dear Families, Term 2 mid-term marks are now published on the parent portal. Please settle any remaining balance before 25 Dec.'
-  );
+  const [announceClassId, setAnnounceClassId] = useState<string>('');
+  const [announceTitle, setAnnounceTitle] = useState<string>('');
+  const [announceMessage, setAnnounceMessage] = useState<string>('');
 
   const copy = LANGUAGE_COPY[language];
+  const activeClasses = useMemo(() => classes.filter((c) => !c.archived), [classes]);
 
   const totalCollected = useMemo(
-    () => 2831050 + feeLedger.reduce((sum, f) => sum + f.paidAmount, 0),
+    () => feeLedger.reduce((sum, f) => sum + f.paidAmount, 0),
+    [feeLedger]
+  );
+  const totalExpectedFees = useMemo(
+    () => feeLedger.reduce((sum, f) => sum + f.totalFee, 0),
     [feeLedger]
   );
   const unpaidTotal = useMemo(
-    () => feeLedger.reduce((sum, f) => sum + f.dueAmount, 0) + 305550,
+    () => feeLedger.reduce((sum, f) => sum + f.dueAmount, 0),
     [feeLedger]
   );
+  const collectionPct = useMemo(
+    () => (totalExpectedFees > 0 ? Math.round((totalCollected / totalExpectedFees) * 100) : 0),
+    [totalCollected, totalExpectedFees]
+  );
 
-  const pendingDecisionItems: {
-    id: string;
-    title: string;
-    subtitle: string;
-    badge: string;
-    target: AppPage;
-  }[] = [
-    {
-      id: 'dec-adm',
-      title: `${applications.filter((a) => a.status === 'New' || a.status === 'Under Review').length} Applications Awaiting Review`,
-      subtitle: 'Nasra Ahmed (89/100) & Bilal Hassan ready for placement decision',
-      badge: 'Admissions',
-      target: 'admissions',
-    },
-    {
-      id: 'dec-gb',
-      title: `${gradebookSheets.filter((g) => g.stage === 'Review').length} Gradebook Sheet Pending Principal Approval`,
-      subtitle: 'Grade 8-B Term 2 Mid-Term submitted for publishing',
-      badge: 'Academics',
-      target: 'gradebook',
-    },
-    {
-      id: 'dec-exp',
-      title: `${expenses.filter((e) => e.status === 'Pending').length} Expense Request Pending Approval`,
-      subtitle: 'Backup Generator Alternator Service · ETB 14,500',
-      badge: 'Finance',
-      target: 'expenses',
-    },
-    {
-      id: 'dec-lv',
-      title: `${leaveRequests.filter((l) => l.status === 'Pending').length} Staff Leave Requests Pending`,
-      subtitle: 'Kebede Tadesse & Amina Farah need substitute coverage',
-      badge: 'Staff & HR',
-      target: 'staff',
-    },
-    {
-      id: 'dec-fee',
-      title: '64 Unpaid Fee Accounts Overdue',
-      subtitle: `ETB ${unpaidTotal.toLocaleString()} outstanding across Grades 7–12`,
-      badge: 'Fees',
-      target: 'fees',
-    },
-  ];
+  // Live attendance average across all attendance records
+  const attendanceStats = useMemo(() => {
+    let totalMarks = 0;
+    let presentCount = 0;
+    let absentCount = 0;
+    for (const rec of attendanceRecords) {
+      for (const val of Object.values(rec.marks || {})) {
+        if (!val) continue;
+        totalMarks++;
+        if (val === 'P') presentCount++;
+        if (val === 'A') absentCount++;
+      }
+    }
+    const pct = totalMarks > 0 ? Math.round((presentCount / totalMarks) * 1000) / 10 : null;
+    return { totalMarks, presentCount, absentCount, pct };
+  }, [attendanceRecords]);
 
-  const series = FINANCIAL_SERIES[chartRange];
-  const maxVal = Math.max(...series.collected) * 1.1;
-  const chartW = 540;
-  const chartH = 190;
-  const padX = 24;
-  const padY = 20;
+  // Live gradebook submission rate
+  const gradebookPct = useMemo(() => {
+    if (gradebookSheets.length === 0) return 0;
+    const submitted = gradebookSheets.filter((g) => g.stage !== 'Draft').length;
+    return Math.round((submitted / gradebookSheets.length) * 100);
+  }, [gradebookSheets]);
 
-  const toCoords = (vals: number[]) =>
-    vals.map((v, i) => {
-      const x = padX + (i * (chartW - padX * 2)) / (vals.length - 1);
-      const y = chartH - padY - ((v / maxVal) * (chartH - padY * 2));
-      return { x, y, v };
-    });
+  // Composite pulse score computed strictly from real records
+  const pulseScore = useMemo(() => {
+    const parts: number[] = [];
+    if (attendanceStats.pct !== null) parts.push(attendanceStats.pct);
+    if (totalExpectedFees > 0) parts.push(collectionPct);
+    if (gradebookSheets.length > 0) parts.push(gradebookPct);
+    if (parts.length === 0) return 0;
+    return Math.round(parts.reduce((a, b) => a + b, 0) / parts.length);
+  }, [attendanceStats.pct, collectionPct, gradebookPct, gradebookSheets.length, totalExpectedFees]);
 
-  const colPoints = toCoords(series.collected);
-  const expPoints = toCoords(series.expenses);
-  const colPath = colPoints.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ');
-  const expPath = expPoints.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ');
-  const areaPath = `${colPath} L ${colPoints[colPoints.length - 1].x} ${chartH - padY} L ${colPoints[0].x} ${chartH - padY} Z`;
+  const pendingApps = applications.filter((a) => a.status === 'New' || a.status === 'Under Review');
+  const pendingSheets = gradebookSheets.filter((g) => g.stage === 'Review');
+  const pendingExpenses = expenses.filter((e) => e.status === 'Pending');
+  const pendingLeaves = leaveRequests.filter((l) => l.status === 'Pending');
+  const overdueAccounts = feeLedger.filter((f) => f.dueAmount > 0);
 
-  const atRiskStudents = students.filter((s) => s.attendancePct < 90 || s.feeBalance > 3000);
+  const pendingDecisionItems = useMemo(() => {
+    const items: {
+      id: string;
+      title: string;
+      subtitle: string;
+      badge: string;
+      target: AppPage;
+    }[] = [];
+    if (pendingApps.length > 0) {
+      items.push({
+        id: 'dec-adm',
+        title: `${pendingApps.length} Application${pendingApps.length === 1 ? '' : 's'} Awaiting Review`,
+        subtitle: pendingApps.slice(0, 2).map((a) => a.applicantName).join(', '),
+        badge: 'Admissions',
+        target: 'admissions',
+      });
+    }
+    if (pendingSheets.length > 0) {
+      items.push({
+        id: 'dec-gb',
+        title: `${pendingSheets.length} Gradebook Sheet${pendingSheets.length === 1 ? '' : 's'} Pending Approval`,
+        subtitle: pendingSheets.slice(0, 2).map((g) => `${g.className} · ${g.name}`).join(', '),
+        badge: 'Academics',
+        target: 'gradebook',
+      });
+    }
+    if (pendingExpenses.length > 0) {
+      const sum = pendingExpenses.reduce((s, e) => s + e.amount, 0);
+      items.push({
+        id: 'dec-exp',
+        title: `${pendingExpenses.length} Expense Request${pendingExpenses.length === 1 ? '' : 's'} Pending`,
+        subtitle: `Total pending: ETB ${sum.toLocaleString()}`,
+        badge: 'Finance',
+        target: 'expenses',
+      });
+    }
+    if (pendingLeaves.length > 0) {
+      items.push({
+        id: 'dec-lv',
+        title: `${pendingLeaves.length} Staff Leave Request${pendingLeaves.length === 1 ? '' : 's'} Pending`,
+        subtitle: pendingLeaves.slice(0, 2).map((l) => l.staffName).join(', '),
+        badge: 'Staff & HR',
+        target: 'staff',
+      });
+    }
+    if (overdueAccounts.length > 0) {
+      items.push({
+        id: 'dec-fee',
+        title: `${overdueAccounts.length} Unpaid Fee Account${overdueAccounts.length === 1 ? '' : 's'}`,
+        subtitle: `ETB ${unpaidTotal.toLocaleString()} outstanding`,
+        badge: 'Fees',
+        target: 'fees',
+      });
+    }
+    return items;
+  }, [overdueAccounts.length, pendingApps, pendingExpenses, pendingLeaves, pendingSheets, unpaidTotal]);
+
+  // Live financial totals by recent transaction date / category
+  const totalInflow = useMemo(
+    () => transactions.filter((t) => t.type === 'Inflow').reduce((s, t) => s + t.amount, 0),
+    [transactions]
+  );
+  const totalOutflow = useMemo(
+    () => transactions.filter((t) => t.type === 'Outflow').reduce((s, t) => s + t.amount, 0),
+    [transactions]
+  );
+
+  const txBars = useMemo(() => {
+    const filtered =
+      chartRange === 'inflow'
+        ? transactions.filter((t) => t.type === 'Inflow')
+        : chartRange === 'outflow'
+        ? transactions.filter((t) => t.type === 'Outflow')
+        : transactions;
+    const byCat = new Map<string, number>();
+    for (const tx of filtered) {
+      const signed = chartRange === 'net' && tx.type === 'Outflow' ? -tx.amount : tx.amount;
+      byCat.set(tx.category, (byCat.get(tx.category) || 0) + signed);
+    }
+    return Array.from(byCat.entries())
+      .map(([label, value]) => ({ label, value }))
+      .slice(0, 6);
+  }, [chartRange, transactions]);
+
+  const maxBarAbs = Math.max(1, ...txBars.map((b) => Math.abs(b.value)));
+
+  // Live payment channel breakdown from actual receipts
+  const channelMix = useMemo(() => {
+    if (receipts.length === 0) return [];
+    const counts = new Map<string, number>();
+    let totalAmt = 0;
+    for (const r of receipts) {
+      const base = r.method.split(' (')[0] || r.method || 'Other';
+      counts.set(base, (counts.get(base) || 0) + r.amount);
+      totalAmt += r.amount;
+    }
+    const colors = ['#0B3B36', '#0F766E', '#C9A227', '#64748B'];
+    return Array.from(counts.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 4)
+      .map(([label, amount], idx) => ({
+        label,
+        amount,
+        pct: totalAmt > 0 ? Math.round((amount / totalAmt) * 100) : 0,
+        color: colors[idx % colors.length],
+      }));
+  }, [receipts]);
+
+  // Live class leaderboard from actual classes, students, and grade sheets
+  const classSummary = useMemo(() => {
+    return activeClasses
+      .map((cls) => {
+        const clsStudents = students.filter(
+          (s) => s.status !== 'Withdrawn' && (s.classId || toClassId(s.grade)) === cls.id
+        );
+        const avgAtt =
+          clsStudents.length > 0
+            ? Math.round((clsStudents.reduce((s, x) => s + x.attendancePct, 0) / clsStudents.length) * 10) / 10
+            : null;
+        const avgScore =
+          clsStudents.length > 0 && clsStudents.some((x) => x.averageScore > 0)
+            ? Math.round((clsStudents.reduce((s, x) => s + x.averageScore, 0) / clsStudents.length) * 10) / 10
+            : null;
+        return {
+          id: cls.id,
+          cls: cls.name,
+          teacher: cls.teacherName || 'Unassigned',
+          count: clsStudents.length,
+          avgAtt,
+          avgScore,
+        };
+      })
+      .sort((a, b) => (b.avgScore || 0) - (a.avgScore || 0))
+      .slice(0, 6);
+  }, [activeClasses, students]);
+
+  const atRiskStudents = students.filter((s) => s.attendancePct < 90 || s.feeBalance > 0).slice(0, 6);
+  const todayLabel = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
 
   const handleSendAnnouncement = async (e: React.FormEvent) => {
     e.preventDefault();
     const audMap: Record<string, { audience: 'all' | 'teachers' | 'students' | 'finance'; classId?: string }> = {
       'All Parents & Guardians': { audience: 'students' },
-      'Grade 10-A Students': { audience: 'students', classId: 'grade-10-a' },
+      'Specific Class Students': { audience: 'students', classId: announceClassId || undefined },
       'All Teaching Staff': { audience: 'teachers' },
       'Finance Office': { audience: 'finance' },
       'Everyone (School-Wide)': { audience: 'all' },
@@ -158,6 +259,8 @@ export function AdminDashboardPage() {
       classId: cfg.classId,
     });
     if (ok) {
+      setAnnounceTitle('');
+      setAnnounceMessage('');
       setAnnounceOpen(false);
     }
   };
@@ -170,13 +273,13 @@ export function AdminDashboardPage() {
           <div className="flex flex-col gap-1.5">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#134E48] text-[#E6C96A] font-label text-label-sm w-fit">
               <Calendar className="w-3.5 h-3.5" />
-              <span>17 Dec 2026 · 08 Tahsas 2019 EC · Term 2</span>
+              <span>{todayLabel} · Live Cloud Data</span>
             </div>
             <h1 className="font-headline text-2xl lg:text-3xl font-bold tracking-tight">
               {copy.dashboardTitle}
             </h1>
             <p className="font-body text-body-md text-white/80">
-              Fatuga School Executive Command · Jigjiga Campus Overview
+              Fatuga School Executive Command · Real-time Overview
             </p>
           </div>
 
@@ -200,7 +303,7 @@ export function AdminDashboardPage() {
           </div>
         </div>
 
-        {/* 4 Hero KPIs */}
+        {/* 4 Live Hero KPIs */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mt-6 pt-6 border-t border-white/15">
           <button
             type="button"
@@ -211,8 +314,10 @@ export function AdminDashboardPage() {
               <span>Students Enrolled</span>
               <Users className="w-4 h-4 text-[#E6C96A]" />
             </div>
-            <p className="font-headline text-2xl font-bold tabular-nums mt-1">{1420 + students.length}</p>
-            <p className="text-body-sm text-[#A7F3D0] mt-0.5">+18 this term · 98.4% active</p>
+            <p className="font-headline text-2xl font-bold tabular-nums mt-1">{students.length}</p>
+            <p className="text-body-sm text-[#A7F3D0] mt-0.5">
+              {students.filter((s) => s.status === 'Active').length} active across {activeClasses.length} classes
+            </p>
           </button>
 
           <button
@@ -221,11 +326,17 @@ export function AdminDashboardPage() {
             className="text-left p-4 rounded-md bg-white/10 hover:bg-white/15 transition-colors cursor-pointer"
           >
             <div className="flex items-center justify-between text-white/75 text-label-md">
-              <span>Today&apos;s Attendance</span>
+              <span>Attendance Rate</span>
               <ClipboardCheck className="w-4 h-4 text-[#E6C96A]" />
             </div>
-            <p className="font-headline text-2xl font-bold tabular-nums mt-1">94.6%</p>
-            <p className="text-body-sm text-[#A7F3D0] mt-0.5">1,351 present · 48 absent</p>
+            <p className="font-headline text-2xl font-bold tabular-nums mt-1">
+              {attendanceStats.pct !== null ? `${attendanceStats.pct}%` : '—'}
+            </p>
+            <p className="text-body-sm text-[#A7F3D0] mt-0.5">
+              {attendanceStats.totalMarks > 0
+                ? `${attendanceStats.presentCount} present · ${attendanceStats.absentCount} absent`
+                : 'No attendance marked yet'}
+            </p>
           </button>
 
           <button
@@ -234,13 +345,15 @@ export function AdminDashboardPage() {
             className="text-left p-4 rounded-md bg-white/10 hover:bg-white/15 transition-colors cursor-pointer"
           >
             <div className="flex items-center justify-between text-white/75 text-label-md">
-              <span>Collected Term 2</span>
+              <span>Fees Collected</span>
               <Wallet className="w-4 h-4 text-[#E6C96A]" />
             </div>
             <p className="font-headline text-2xl font-bold tabular-nums mt-1">
               ETB {totalCollected.toLocaleString()}
             </p>
-            <p className="text-body-sm text-[#FDE68A] mt-0.5">89.9% of target collected</p>
+            <p className="text-body-sm text-[#FDE68A] mt-0.5">
+              {totalExpectedFees > 0 ? `${collectionPct}% of ETB ${totalExpectedFees.toLocaleString()}` : 'No fees recorded yet'}
+            </p>
           </button>
 
           <button
@@ -253,9 +366,9 @@ export function AdminDashboardPage() {
               <AlertCircle className="w-4 h-4 text-[#E6C96A]" />
             </div>
             <p className="font-headline text-2xl font-bold tabular-nums mt-1">
-              {pendingDecisionItems.length} Items
+              {pendingDecisionItems.length} {pendingDecisionItems.length === 1 ? 'Item' : 'Items'}
             </p>
-            <p className="text-body-sm text-white/80 mt-0.5">Admissions, Payroll &amp; Leave</p>
+            <p className="text-body-sm text-white/80 mt-0.5">Admissions, Grades, Finance &amp; HR</p>
           </button>
         </div>
       </section>
@@ -266,10 +379,17 @@ export function AdminDashboardPage() {
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            onClick={() => setCurrentPage('fees')}
+            onClick={() => setCurrentPage('classes')}
             className="px-3 py-1.5 rounded border border-[#E8E3D9] bg-[#FAF8F4] hover:bg-[#F1EDE4] font-label text-label-md text-[#0B3B36] cursor-pointer"
           >
-            + Record Fee Payment
+            Manage Classes
+          </button>
+          <button
+            type="button"
+            onClick={() => setCurrentPage('students')}
+            className="px-3 py-1.5 rounded border border-[#E8E3D9] bg-[#FAF8F4] hover:bg-[#F1EDE4] font-label text-label-md text-[#0B3B36] cursor-pointer"
+          >
+            + Register Student
           </button>
           <button
             type="button"
@@ -280,37 +400,29 @@ export function AdminDashboardPage() {
           </button>
           <button
             type="button"
-            onClick={() => setCurrentPage('gradebook')}
+            onClick={() => setCurrentPage('fees')}
             className="px-3 py-1.5 rounded border border-[#E8E3D9] bg-[#FAF8F4] hover:bg-[#F1EDE4] font-label text-label-md text-[#0B3B36] cursor-pointer"
           >
-            Review Gradebooks
-          </button>
-          <button
-            type="button"
-            onClick={() => setCurrentPage('expenses')}
-            className="px-3 py-1.5 rounded border border-[#E8E3D9] bg-[#FAF8F4] hover:bg-[#F1EDE4] font-label text-label-md text-[#0B3B36] cursor-pointer"
-          >
-            Daily Cashier Closing
+            + Record Fee Payment
           </button>
           <button
             type="button"
             onClick={() => setCurrentPage('accounts')}
             className="px-3 py-1.5 rounded border border-[#E8E3D9] bg-[#FAF8F4] hover:bg-[#F1EDE4] font-label text-label-md text-[#0B3B36] cursor-pointer"
           >
-            Print Login Cards
+            Manage Logins
           </button>
         </div>
       </section>
 
       {/* Main Grid: Decisions + School Pulse */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Needs Your Decision */}
         <section className="lg:col-span-7 bg-white rounded-md border border-[#E8E3D9] p-5 flex flex-col gap-4">
           <div className="flex items-center justify-between">
             <div>
               <h2 className="font-headline text-headline-md text-[#0B3B36]">Needs Your Decision</h2>
               <p className="font-body text-body-sm text-[#667370]">
-                Priority action queue requiring director or bursar sign-off
+                Live action queue requiring administrator sign-off
               </p>
             </div>
             <span className="px-2.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#7A5C0A] font-label text-label-sm">
@@ -318,41 +430,46 @@ export function AdminDashboardPage() {
             </span>
           </div>
 
-          <div className="divide-y divide-[#E8E3D9]">
-            {pendingDecisionItems.map((item) => (
-              <div key={item.id} className="py-3 flex items-center justify-between gap-4">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="px-2 py-0.5 rounded bg-[#FAF8F4] border border-[#E8E3D9] font-label text-label-sm text-[#0B3B36]">
-                      {item.badge}
-                    </span>
-                    <p className="font-label text-label-lg text-[#142320] truncate">{item.title}</p>
+          {pendingDecisionItems.length === 0 ? (
+            <div className="py-10 text-center text-[#667370] text-body-sm border border-dashed border-[#E8E3D9] rounded-md">
+              All clear. No pending approvals right now.
+            </div>
+          ) : (
+            <div className="divide-y divide-[#E8E3D9]">
+              {pendingDecisionItems.map((item) => (
+                <div key={item.id} className="py-3 flex items-center justify-between gap-4">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="px-2 py-0.5 rounded bg-[#FAF8F4] border border-[#E8E3D9] font-label text-label-sm text-[#0B3B36]">
+                        {item.badge}
+                      </span>
+                      <p className="font-label text-label-lg text-[#142320] truncate">{item.title}</p>
+                    </div>
+                    <p className="font-body text-body-sm text-[#667370] mt-0.5 truncate">{item.subtitle}</p>
                   </div>
-                  <p className="font-body text-body-sm text-[#667370] mt-0.5 truncate">{item.subtitle}</p>
+                  <button
+                    type="button"
+                    onClick={() => setCurrentPage(item.target)}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded border border-[#E8E3D9] hover:border-[#0B3B36] text-[#0B3B36] font-label text-label-md shrink-0 cursor-pointer"
+                  >
+                    <span>Review</span>
+                    <ArrowUpRight className="w-3.5 h-3.5" />
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setCurrentPage(item.target)}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded border border-[#E8E3D9] hover:border-[#0B3B36] text-[#0B3B36] font-label text-label-md shrink-0 cursor-pointer"
-                >
-                  <span>Review</span>
-                  <ArrowUpRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </section>
 
-        {/* School Pulse SVG Gauge */}
         <section className="lg:col-span-5 bg-white rounded-md border border-[#E8E3D9] p-5 flex flex-col justify-between gap-4">
           <div className="flex items-center justify-between">
             <div>
               <h2 className="font-headline text-headline-md text-[#0B3B36]">School Pulse Index</h2>
-              <p className="font-body text-body-sm text-[#667370]">Composite operational health score</p>
+              <p className="font-body text-body-sm text-[#667370]">Live composite from your cloud records</p>
             </div>
-            <span className="inline-flex items-center gap-1 text-[#16A34A] font-label text-label-sm">
+            <span className="inline-flex items-center gap-1 text-[#0F766E] font-label text-label-sm">
               <TrendingUp className="w-4 h-4" />
-              +3.2 pts
+              Live
             </span>
           </div>
 
@@ -366,27 +483,27 @@ export function AdminDashboardPage() {
                 strokeLinecap="round"
               />
               <path
-                d="M 25 110 A 85 85 0 0 1 182 72"
+                d="M 25 110 A 85 85 0 0 1 195 110"
                 fill="none"
                 stroke="#0B3B36"
                 strokeWidth="16"
                 strokeLinecap="round"
-                className="animate-draw"
+                strokeDasharray={`${Math.round((pulseScore / 100) * 267)} 267`}
               />
               <text x="110" y="92" textAnchor="middle" className="fill-[#0B3B36] font-headline text-3xl font-bold">
-                91
+                {pulseScore}
               </text>
               <text x="110" y="114" textAnchor="middle" className="fill-[#667370] text-xs font-semibold">
-                EXCELLENT / 100
+                {pulseScore >= 85 ? 'EXCELLENT' : pulseScore >= 60 ? 'ON TRACK' : pulseScore > 0 ? 'STARTING' : 'NO DATA YET'} / 100
               </text>
             </svg>
           </div>
 
           <div className="flex flex-col gap-2.5">
             {[
-              { label: 'Attendance Consistency', pct: 95, color: 'bg-[#0B3B36]' },
-              { label: 'Fee Collection Rate', pct: 90, color: 'bg-[#C9A227]' },
-              { label: 'Gradebook Submission', pct: 88, color: 'bg-[#0F766E]' },
+              { label: 'Attendance Consistency', pct: attendanceStats.pct ?? 0, color: 'bg-[#0B3B36]' },
+              { label: 'Fee Collection Rate', pct: collectionPct, color: 'bg-[#C9A227]' },
+              { label: 'Gradebook Submission', pct: gradebookPct, color: 'bg-[#0F766E]' },
             ].map((bar) => (
               <div key={bar.label} className="flex flex-col gap-1">
                 <div className="flex justify-between text-body-sm">
@@ -394,7 +511,7 @@ export function AdminDashboardPage() {
                   <span className="font-semibold tabular-nums text-[#142320]">{bar.pct}%</span>
                 </div>
                 <div className="h-2 rounded-full bg-[#FAF8F4] border border-[#E8E3D9] overflow-hidden">
-                  <div className={`h-full rounded-full ${bar.color}`} style={{ width: `${bar.pct}%` }} />
+                  <div className={`h-full rounded-full ${bar.color}`} style={{ width: `${Math.min(100, bar.pct)}%` }} />
                 </div>
               </div>
             ))}
@@ -402,23 +519,22 @@ export function AdminDashboardPage() {
         </section>
       </div>
 
-      {/* Financial Health SVG Chart + Tuition Collection Mix */}
+      {/* Live Financial Summary + Payment Channels */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <section className="lg:col-span-8 bg-white rounded-md border border-[#E8E3D9] p-5 flex flex-col gap-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="font-headline text-headline-md text-[#0B3B36]">Financial Health (ETB)</h2>
-              <p className="font-body text-body-sm text-[#667370]">Tuition inflow vs operating disbursements</p>
+              <p className="font-body text-body-sm text-[#667370]">
+                Inflow: ETB {totalInflow.toLocaleString()} · Outflow: ETB {totalOutflow.toLocaleString()}
+              </p>
             </div>
             <div className="inline-flex rounded border border-[#E8E3D9] bg-[#FAF8F4] p-0.5">
-              {(['weekly', 'monthly', 'yearly'] as ChartRange[]).map((rng) => (
+              {(['inflow', 'outflow', 'net'] as ChartRange[]).map((rng) => (
                 <button
                   key={rng}
                   type="button"
-                  onClick={() => {
-                    setChartRange(rng);
-                    setHoverIdx(3);
-                  }}
+                  onClick={() => setChartRange(rng)}
                   className={`px-3 py-1 rounded font-label text-label-sm capitalize cursor-pointer ${
                     chartRange === rng ? 'bg-[#0B3B36] text-white' : 'text-[#556360]'
                   }`}
@@ -429,170 +545,112 @@ export function AdminDashboardPage() {
             </div>
           </div>
 
-          <div className="relative">
-            <svg viewBox={`0 0 ${chartW} ${chartH}`} className="w-full h-52 overflow-visible">
-              <defs>
-                <linearGradient id="dashAreaGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#0B3B36" stopOpacity="0.22" />
-                  <stop offset="100%" stopColor="#0B3B36" stopOpacity="0.02" />
-                </linearGradient>
-              </defs>
-              {[0.25, 0.5, 0.75].map((ratio) => (
-                <line
-                  key={ratio}
-                  x1={padX}
-                  x2={chartW - padX}
-                  y1={padY + ratio * (chartH - padY * 2)}
-                  y2={padY + ratio * (chartH - padY * 2)}
-                  stroke="#E8E3D9"
-                  strokeDasharray="4 4"
-                />
-              ))}
-              <path d={areaPath} fill="url(#dashAreaGrad)" />
-              <path d={colPath} fill="none" stroke="#0B3B36" strokeWidth="3" className="animate-draw" />
-              <path d={expPath} fill="none" stroke="#C9A227" strokeWidth="2.5" strokeDasharray="5 4" />
-              {colPoints.map((pt, idx) => (
-                <g key={series.labels[idx]}>
-                  <circle
-                    cx={pt.x}
-                    cy={pt.y}
-                    r={hoverIdx === idx ? 6 : 4}
-                    fill={hoverIdx === idx ? '#C9A227' : '#0B3B36'}
-                    stroke="#FFFFFF"
-                    strokeWidth="2"
-                    className="cursor-pointer"
-                    onMouseEnter={() => setHoverIdx(idx)}
-                  />
-                  <text
-                    x={pt.x}
-                    y={chartH - 3}
-                    textAnchor="middle"
-                    className="fill-[#667370] text-[11px]"
-                  >
-                    {series.labels[idx]}
-                  </text>
-                </g>
-              ))}
-            </svg>
-            {hoverIdx !== null && series.collected[hoverIdx] !== undefined && (
-              <div className="mt-2 px-3 py-2 rounded bg-[#FAF8F4] border border-[#E8E3D9] flex flex-wrap items-center justify-between gap-4 text-body-sm">
-                <span className="font-label text-[#0B3B36]">{series.labels[hoverIdx]} Summary</span>
-                <div className="flex items-center gap-4 tabular-nums">
-                  <span className="text-[#0B3B36] font-semibold">
-                    Collected: ETB {series.collected[hoverIdx].toLocaleString()}
-                  </span>
-                  <span className="text-[#7A5C0A] font-semibold">
-                    Expenses: ETB {series.expenses[hoverIdx].toLocaleString()}
-                  </span>
+          {txBars.length === 0 ? (
+            <div className="py-12 text-center text-body-sm text-[#667370] border border-dashed border-[#E8E3D9] rounded-md">
+              No financial transactions recorded yet. Record fee payments or expenses to populate this chart.
+            </div>
+          ) : (
+            <div className="flex flex-col gap-3 pt-2">
+              {txBars.map((bar) => (
+                <div key={bar.label} className="flex flex-col gap-1">
+                  <div className="flex items-center justify-between text-body-sm">
+                    <span className="font-label text-[#142320]">{bar.label}</span>
+                    <span
+                      className={`font-mono font-semibold tabular-nums ${
+                        bar.value < 0 ? 'text-[#DC2626]' : 'text-[#0B3B36]'
+                      }`}
+                    >
+                      ETB {bar.value.toLocaleString()}
+                    </span>
+                  </div>
+                  <div className="h-3 rounded bg-[#FAF8F4] border border-[#E8E3D9] overflow-hidden">
+                    <div
+                      className={`h-full rounded ${bar.value < 0 ? 'bg-[#DC2626]' : 'bg-[#0B3B36]'}`}
+                      style={{ width: `${Math.max(4, Math.round((Math.abs(bar.value) / maxBarAbs) * 100))}%` }}
+                    />
+                  </div>
                 </div>
-              </div>
-            )}
-          </div>
+              ))}
+            </div>
+          )}
         </section>
 
-        {/* Tuition Collection Mix */}
         <section className="lg:col-span-4 bg-white rounded-md border border-[#E8E3D9] p-5 flex flex-col justify-between gap-4">
           <div>
             <h2 className="font-headline text-headline-md text-[#0B3B36]">Collection Channels</h2>
-            <p className="font-body text-body-sm text-[#667370]">Payment channel breakdown (Term 2)</p>
+            <p className="font-body text-body-sm text-[#667370]">Live breakdown from issued receipts</p>
           </div>
-          <div className="flex items-center justify-center">
-            <svg viewBox="0 0 160 160" className="w-40 h-40">
-              <circle cx="80" cy="80" r="56" fill="none" stroke="#E8E3D9" strokeWidth="22" />
-              <circle
-                cx="80"
-                cy="80"
-                r="56"
-                fill="none"
-                stroke="#0B3B36"
-                strokeWidth="22"
-                strokeDasharray="169 352"
-                transform="rotate(-90 80 80)"
-              />
-              <circle
-                cx="80"
-                cy="80"
-                r="56"
-                fill="none"
-                stroke="#0F766E"
-                strokeWidth="22"
-                strokeDasharray="120 352"
-                strokeDashoffset="-169"
-                transform="rotate(-90 80 80)"
-              />
-              <circle
-                cx="80"
-                cy="80"
-                r="56"
-                fill="none"
-                stroke="#C9A227"
-                strokeWidth="22"
-                strokeDasharray="63 352"
-                strokeDashoffset="-289"
-                transform="rotate(-90 80 80)"
-              />
-              <text x="80" y="77" textAnchor="middle" className="fill-[#0B3B36] font-headline text-lg font-bold">
-                89.9%
-              </text>
-              <text x="80" y="95" textAnchor="middle" className="fill-[#667370] text-[10px]">
-                COLLECTED
-              </text>
-            </svg>
-          </div>
-          <div className="flex flex-col gap-2 text-body-sm">
-            <div className="flex items-center justify-between">
-              <span className="flex items-center gap-2"><span className="w-2.5 h-2.5 rounded-full bg-[#0B3B36]" />Telebirr Mobile Money</span>
-              <span className="font-semibold tabular-nums">48%</span>
+
+          {channelMix.length === 0 ? (
+            <div className="py-10 text-center text-body-sm text-[#667370] border border-dashed border-[#E8E3D9] rounded-md">
+              No receipts issued yet.
             </div>
-            <div className="flex items-center justify-between">
-              <span className="flex items-center gap-2"><span className="w-2.5 h-2.5 rounded-full bg-[#0F766E]" />CBE Bank Transfer</span>
-              <span className="font-semibold tabular-nums">34%</span>
+          ) : (
+            <div className="flex flex-col gap-3">
+              {channelMix.map((ch) => (
+                <div key={ch.label} className="flex flex-col gap-1">
+                  <div className="flex items-center justify-between text-body-sm">
+                    <span className="flex items-center gap-2">
+                      <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: ch.color }} />
+                      {ch.label}
+                    </span>
+                    <span className="font-semibold tabular-nums">{ch.pct}%</span>
+                  </div>
+                  <div className="h-2 rounded-full bg-[#FAF8F4] border border-[#E8E3D9] overflow-hidden">
+                    <div className="h-full rounded-full" style={{ width: `${ch.pct}%`, backgroundColor: ch.color }} />
+                  </div>
+                </div>
+              ))}
             </div>
-            <div className="flex items-center justify-between">
-              <span className="flex items-center gap-2"><span className="w-2.5 h-2.5 rounded-full bg-[#C9A227]" />School Cash Drawer</span>
-              <span className="font-semibold tabular-nums">18%</span>
-            </div>
-          </div>
+          )}
         </section>
       </div>
 
-      {/* Bottom Row: Class Leaderboard + At-Risk Students */}
+      {/* Bottom Row: Class Summary + Follow-Up */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <section className="lg:col-span-6 bg-white rounded-md border border-[#E8E3D9] p-5 flex flex-col gap-4">
           <div className="flex items-center justify-between">
-            <h2 className="font-headline text-headline-md text-[#0B3B36]">Class Leaderboard</h2>
+            <h2 className="font-headline text-headline-md text-[#0B3B36]">Class Overview</h2>
             <button
               type="button"
-              onClick={() => setCurrentPage('gradebook')}
+              onClick={() => setCurrentPage('classes')}
               className="font-label text-label-md text-[#0F766E] hover:underline cursor-pointer"
             >
-              Open Gradebook
+              Manage Classes
             </button>
           </div>
-          <div className="divide-y divide-[#E8E3D9]">
-            {[
-              { cls: 'Grade 10-A', teacher: 'Selamawit K.', avg: '89.1%', att: '96.4%' },
-              { cls: 'Grade 11-A', teacher: 'Yusuf Hassan', avg: '87.8%', att: '95.8%' },
-              { cls: 'Grade 8-B', teacher: 'Amina Farah', avg: '84.2%', att: '94.1%' },
-              { cls: 'Grade 9-A', teacher: 'Mohamed Ali', avg: '81.6%', att: '92.0%' },
-            ].map((row, idx) => (
-              <div key={row.cls} className="py-2.5 flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <span className="w-6 h-6 rounded-full bg-[#F6EFE0] text-[#7A5C0A] font-label text-label-sm flex items-center justify-center">
-                    {idx + 1}
-                  </span>
-                  <div>
-                    <p className="font-label text-label-md text-[#142320]">{row.cls}</p>
-                    <p className="font-body text-body-sm text-[#667370]">Homeroom: {row.teacher}</p>
+
+          {classSummary.length === 0 ? (
+            <p className="py-6 text-center text-body-sm text-[#667370]">
+              No classes created yet. Add your first class on the Classes page.
+            </p>
+          ) : (
+            <div className="divide-y divide-[#E8E3D9]">
+              {classSummary.map((row, idx) => (
+                <div key={row.id} className="py-2.5 flex items-center justify-between">
+                  <div className="flex items-center gap-3">
+                    <span className="w-6 h-6 rounded-full bg-[#F6EFE0] text-[#7A5C0A] font-label text-label-sm flex items-center justify-center">
+                      {idx + 1}
+                    </span>
+                    <div>
+                      <p className="font-label text-label-md text-[#142320]">{row.cls}</p>
+                      <p className="font-body text-body-sm text-[#667370]">
+                        Teacher: {row.teacher} · {row.count} students
+                      </p>
+                    </div>
+                  </div>
+                  <div className="text-right tabular-nums">
+                    <p className="font-label text-label-md text-[#0B3B36]">
+                      {row.avgScore !== null ? `${row.avgScore}% Avg` : '—'}
+                    </p>
+                    <p className="font-body text-body-sm text-[#667370]">
+                      {row.avgAtt !== null ? `${row.avgAtt}% Att` : '—'}
+                    </p>
                   </div>
                 </div>
-                <div className="text-right tabular-nums">
-                  <p className="font-label text-label-md text-[#0B3B36]">{row.avg} Avg</p>
-                  <p className="font-body text-body-sm text-[#667370]">{row.att} Attendance</p>
-                </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </section>
 
         <section className="lg:col-span-6 bg-white rounded-md border border-[#E8E3D9] p-5 flex flex-col gap-4">
@@ -606,55 +664,62 @@ export function AdminDashboardPage() {
               View Directory
             </button>
           </div>
-          <div className="divide-y divide-[#E8E3D9]">
-            {atRiskStudents.map((stu) => (
-              <div key={stu.id} className="py-2.5 flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
-                  {stu.avatarUrl ? (
-                    <img
-                      src={HALIMA_PORTRAIT_URL}
-                      alt={stu.fullName}
-                      referrerPolicy="no-referrer"
-                      className="w-9 h-9 rounded-full object-cover border border-[#E8E3D9]"
-                    />
-                  ) : (
-                    <div className="w-9 h-9 rounded-full bg-[#FAF8F4] border border-[#E8E3D9] flex items-center justify-center font-label text-label-sm text-[#0B3B36]">
-                      {stu.fullName
-                        .split(' ')
-                        .map((n) => n[0])
-                        .slice(0, 2)
-                        .join('')}
+
+          {atRiskStudents.length === 0 ? (
+            <p className="py-6 text-center text-body-sm text-[#667370]">
+              No students flagged for attendance or fee follow-up.
+            </p>
+          ) : (
+            <div className="divide-y divide-[#E8E3D9]">
+              {atRiskStudents.map((stu) => (
+                <div key={stu.id} className="py-2.5 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    {stu.avatarUrl ? (
+                      <img
+                        src={stu.avatarUrl}
+                        alt={stu.fullName}
+                        referrerPolicy="no-referrer"
+                        className="w-9 h-9 rounded-full object-cover border border-[#E8E3D9]"
+                      />
+                    ) : (
+                      <div className="w-9 h-9 rounded-full bg-[#FAF8F4] border border-[#E8E3D9] flex items-center justify-center font-label text-label-sm text-[#0B3B36]">
+                        {stu.fullName
+                          .split(' ')
+                          .map((n) => n[0])
+                          .slice(0, 2)
+                          .join('')}
+                      </div>
+                    )}
+                    <div className="min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedStudentId(stu.id);
+                          setCurrentPage('profile');
+                        }}
+                        className="font-label text-label-md text-[#142320] hover:text-[#0F766E] truncate block cursor-pointer"
+                      >
+                        {stu.fullName}
+                      </button>
+                      <p className="font-body text-body-sm text-[#667370]">
+                        {stu.grade} · Att {stu.attendancePct}% · Balance ETB {stu.feeBalance.toLocaleString()}
+                      </p>
                     </div>
-                  )}
-                  <div className="min-w-0">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedStudentId(stu.id);
-                        setCurrentPage('profile');
-                      }}
-                      className="font-label text-label-md text-[#142320] hover:text-[#0F766E] truncate block cursor-pointer"
-                    >
-                      {stu.fullName}
-                    </button>
-                    <p className="font-body text-body-sm text-[#667370]">
-                      {stu.grade} · Att {stu.attendancePct}% · Balance ETB {stu.feeBalance.toLocaleString()}
-                    </p>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedStudentId(stu.id);
+                      setCurrentPage('profile');
+                    }}
+                    className="px-2.5 py-1 rounded border border-[#E8E3D9] hover:border-[#0B3B36] font-label text-label-sm text-[#0B3B36] cursor-pointer shrink-0"
+                  >
+                    Open Profile
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedStudentId(stu.id);
-                    setCurrentPage('profile');
-                  }}
-                  className="px-2.5 py-1 rounded border border-[#E8E3D9] hover:border-[#0B3B36] font-label text-label-sm text-[#0B3B36] cursor-pointer shrink-0"
-                >
-                  Open Profile
-                </button>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </section>
       </div>
 
@@ -662,7 +727,7 @@ export function AdminDashboardPage() {
       {announceOpen && (
         <div className="fixed inset-0 bg-black/45 z-50 flex items-center justify-center p-4">
           <form
-            onSubmit={handleSendAnnouncement}
+            onSubmit={(e) => void handleSendAnnouncement(e)}
             className="w-full max-w-lg bg-white rounded-md border border-[#E8E3D9] shadow-xl overflow-hidden"
           >
             <div className="px-5 py-4 border-b border-[#E8E3D9] flex items-center justify-between bg-[#FAF8F4]">
@@ -684,12 +749,28 @@ export function AdminDashboardPage() {
                   className="px-3 py-2 rounded border border-[#E8E3D9] bg-white text-body-md"
                 >
                   <option>All Parents &amp; Guardians</option>
-                  <option>Grade 10-A Students</option>
+                  {activeClasses.length > 0 && <option>Specific Class Students</option>}
                   <option>All Teaching Staff</option>
                   <option>Finance Office</option>
                   <option>Everyone (School-Wide)</option>
                 </select>
               </label>
+              {announceAudience === 'Specific Class Students' && (
+                <label className="flex flex-col gap-1">
+                  <span className="font-label text-label-md">Select Class</span>
+                  <select
+                    value={announceClassId || activeClasses[0]?.id || ''}
+                    onChange={(e) => setAnnounceClassId(e.target.value)}
+                    className="px-3 py-2 rounded border border-[#E8E3D9] bg-white text-body-md"
+                  >
+                    {activeClasses.map((cls) => (
+                      <option key={cls.id} value={cls.id}>
+                        {cls.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <label className="flex flex-col gap-1">
                 <span className="font-label text-label-md">Subject</span>
                 <input
@@ -697,16 +778,18 @@ export function AdminDashboardPage() {
                   required
                   value={announceTitle}
                   onChange={(e) => setAnnounceTitle(e.target.value)}
+                  placeholder="Enter announcement title..."
                   className="px-3 py-2 rounded border border-[#E8E3D9] text-body-md"
                 />
               </label>
               <label className="flex flex-col gap-1">
-                <span className="font-label text-label-md">Message (Portal + SMS)</span>
+                <span className="font-label text-label-md">Message</span>
                 <textarea
                   rows={4}
                   required
                   value={announceMessage}
                   onChange={(e) => setAnnounceMessage(e.target.value)}
+                  placeholder="Write your announcement message..."
                   className="px-3 py-2 rounded border border-[#E8E3D9] text-body-md"
                 />
               </label>

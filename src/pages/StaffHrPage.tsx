@@ -5,6 +5,7 @@ import {
   Plus,
   Printer,
   Search,
+  Trash2,
   UserPlus,
   X,
 } from 'lucide-react';
@@ -17,8 +18,10 @@ export function StaffHrPage() {
     staff,
     setStaff,
     addStaffMember,
+    softDeleteStaff,
     leaveRequests,
     setLeaveRequests,
+    saveLeaveRequestToCloud,
     salaries,
     paySalary,
     showToast,
@@ -30,7 +33,7 @@ export function StaffHrPage() {
   const [addOpen, setAddOpen] = useState(false);
 
   const [subModalLeaveId, setSubModalLeaveId] = useState<string | null>(null);
-  const [subTeacherName, setSubTeacherName] = useState('Selamawit Kebede');
+  const [subTeacherName, setSubTeacherName] = useState('');
   const [payslipStaffId, setPayslipStaffId] = useState<string | null>(null);
 
   const [newStaffForm, setNewStaffForm] = useState({
@@ -84,14 +87,12 @@ export function StaffHrPage() {
   const approveLeaveWithSub = (e: React.FormEvent) => {
     e.preventDefault();
     if (!subModalLeaveId) return;
-    setLeaveRequests((prev) =>
-      prev.map((l) =>
-        l.id === subModalLeaveId
-          ? { ...l, status: 'Approved', substituteName: subTeacherName }
-          : l
-      )
-    );
-    showToast(`Leave approved & substitute (${subTeacherName}) assigned.`);
+    const target = leaveRequests.find((l) => l.id === subModalLeaveId);
+    if (!target) return;
+    const updated = { ...target, status: 'Approved' as const, substituteName: subTeacherName.trim() || 'TBA' };
+    setLeaveRequests((prev) => prev.map((l) => (l.id === subModalLeaveId ? updated : l)));
+    void saveLeaveRequestToCloud(updated);
+    showToast(`Leave approved & substitute (${updated.substituteName}) assigned.`);
     setSubModalLeaveId(null);
   };
 
@@ -238,13 +239,25 @@ export function StaffHrPage() {
                       </span>
                     </td>
                     <td className="px-4 py-3 text-right">
-                      <button
-                        type="button"
-                        onClick={() => setDrawerStaffId(s.id)}
-                        className="px-3 py-1 rounded border border-[#E8E3D9] hover:border-[#0B3B36] font-label text-label-sm cursor-pointer"
-                      >
-                        Inspect
-                      </button>
+                      <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setDrawerStaffId(s.id)}
+                          className="px-3 py-1 rounded border border-[#E8E3D9] hover:border-[#0B3B36] font-label text-label-sm cursor-pointer"
+                        >
+                          Inspect
+                        </button>
+                        {role === 'admin' && (
+                          <button
+                            type="button"
+                            onClick={() => void softDeleteStaff(s.id)}
+                            title="Move to Recycle Bin"
+                            className="p-1.5 rounded border border-[#FEE2E2] hover:bg-[#FEE2E2]/50 text-[#DC2626] cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -281,11 +294,11 @@ export function StaffHrPage() {
                       </button>
                       <button
                         type="button"
-                        onClick={() =>
-                          setLeaveRequests((prev) =>
-                            prev.map((x) => (x.id === lv.id ? { ...x, status: 'Rejected' } : x))
-                          )
-                        }
+                        onClick={() => {
+                          const updated = { ...lv, status: 'Rejected' as const };
+                          setLeaveRequests((prev) => prev.map((x) => (x.id === lv.id ? updated : x)));
+                          void saveLeaveRequestToCloud(updated);
+                        }}
                         className="px-3 py-1.5 rounded border border-[#FEE2E2] text-[#DC2626] font-label text-label-sm cursor-pointer"
                       >
                         Reject

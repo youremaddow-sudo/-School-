@@ -5,6 +5,7 @@ export type LanguageCode = 'en' | 'so' | 'am' | 'ar';
 export type AppPage =
   | 'login'
   | 'dashboard'
+  | 'classes'
   | 'teacher_home'
   | 'student_portal'
   | 'admissions'
@@ -17,7 +18,27 @@ export type AppPage =
   | 'expenses'
   | 'staff'
   | 'reports'
-  | 'accounts';
+  | 'accounts'
+  | 'recycle_bin';
+
+export type ClassLevelType = 'KG' | 'Primary' | 'Secondary' | 'Custom';
+
+export interface ClassRoom {
+  id: string;
+  name: string;
+  levelType: ClassLevelType;
+  gradeName: string;
+  section: string;
+  shift: 'Morning' | 'Afternoon';
+  teacherUid?: string;
+  teacherName?: string;
+  capacity?: number;
+  room?: string;
+  archived?: boolean;
+  deleted?: boolean;
+  deletedAt?: string;
+  deletedBy?: string;
+}
 
 export function toClassId(gradeOrName: string): string {
   const cleaned = gradeOrName
@@ -25,8 +46,21 @@ export function toClassId(gradeOrName: string): string {
     .trim()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
-  return cleaned || 'grade-10-a';
+  return cleaned || 'class-default';
 }
+
+export function buildClassName(gradeName: string, section: string): string {
+  const g = gradeName.trim();
+  const s = section.trim().toUpperCase();
+  if (!s) return g;
+  return `${g}-${s}`;
+}
+
+export const LEVEL_GRADE_PRESETS: Record<Exclude<ClassLevelType, 'Custom'>, string[]> = {
+  KG: ['KG1', 'KG2', 'KG3'],
+  Primary: ['Grade 1', 'Grade 2', 'Grade 3', 'Grade 4', 'Grade 5', 'Grade 6', 'Grade 7', 'Grade 8'],
+  Secondary: ['Grade 9', 'Grade 10', 'Grade 11', 'Grade 12'],
+};
 
 export const SCHOOL_CLASS_OPTIONS: { id: string; name: string; shift: 'Morning' | 'Afternoon'; room: string }[] = [
   { id: 'grade-10-a', name: 'Grade 10-A', shift: 'Morning', room: 'Rm 201' },
@@ -109,6 +143,7 @@ export interface StudentRecord {
   guardianPhone: string;
   guardianRelation: string;
   address: string;
+  previousSchool?: string;
   feeBalance: number;
   attendancePct: number;
   averageScore: number;
@@ -116,6 +151,9 @@ export interface StudentRecord {
   customFields: Record<string, string>;
   documents: { name: string; verified: boolean; date: string }[];
   history: { date: string; event: string; by: string }[];
+  deleted?: boolean;
+  deletedAt?: string;
+  deletedBy?: string;
 }
 
 export interface StudentSheet {
@@ -212,6 +250,9 @@ export interface GradebookSheet {
   stage: GradebookStage;
   subjects: GradebookSubject[];
   rows: GradebookRow[];
+  deleted?: boolean;
+  deletedAt?: string;
+  deletedBy?: string;
 }
 
 export interface FeeLedgerItem {
@@ -246,6 +287,9 @@ export interface FeeReceipt {
   lineItem: string;
   discount: number;
   verified: boolean;
+  deleted?: boolean;
+  deletedAt?: string;
+  deletedBy?: string;
 }
 
 export interface SalaryItem {
@@ -297,6 +341,9 @@ export interface StaffMember {
   todayAttendance: 'Present' | 'Late' | 'On Leave';
   qualifications: string;
   joinedDate: string;
+  deleted?: boolean;
+  deletedAt?: string;
+  deletedBy?: string;
 }
 
 export interface LeaveRequest {
@@ -325,6 +372,9 @@ export interface PortalAccount {
   status: 'Active' | 'Disabled';
   lastLogin: string;
   note?: string;
+  deleted?: boolean;
+  deletedAt?: string;
+  deletedBy?: string;
 }
 
 export interface AuditLogItem {

@@ -53,21 +53,26 @@
     },
     "ClassRoom": {
       "title": "ClassRoom",
-      "description": "School class section definition.",
+      "description": "School class section definition managed by Admin.",
       "type": "object",
       "properties": {
         "id": { "type": "string" },
         "name": { "type": "string" },
+        "levelType": { "type": "string", "enum": ["KG", "Primary", "Secondary", "Custom"] },
+        "gradeName": { "type": "string" },
+        "section": { "type": "string" },
         "shift": { "type": "string", "enum": ["Morning", "Afternoon"] },
         "teacherUid": { "type": "string" },
         "teacherName": { "type": "string" },
-        "room": { "type": "string" }
+        "capacity": { "type": "number" },
+        "room": { "type": "string" },
+        "archived": { "type": "boolean" }
       },
       "required": ["id", "name", "shift"]
     },
     "Student": {
       "title": "Student",
-      "description": "Class-scoped student record without fee balances.",
+      "description": "Class-scoped student record without fee balances; preserves transfer/withdraw history.",
       "type": "object",
       "properties": {
         "studentId": { "type": "string" },
@@ -76,7 +81,10 @@
         "classId": { "type": "string" },
         "grade": { "type": "string" },
         "shift": { "type": "string", "enum": ["Morning", "Afternoon"] },
-        "status": { "type": "string", "enum": ["Active", "Suspended", "Transferred", "Withdrawn"] }
+        "status": { "type": "string", "enum": ["Active", "Suspended", "Transferred", "Withdrawn"] },
+        "previousSchool": { "type": "string" },
+        "avatarUrl": { "type": "string" },
+        "history": { "type": "array" }
       },
       "required": ["studentId", "studentCode", "fullName", "classId", "grade", "shift", "status"]
     },

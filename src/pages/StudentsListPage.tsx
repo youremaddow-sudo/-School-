@@ -1,25 +1,36 @@
 import React, { useMemo, useState } from 'react';
 import {
   ArrowLeft,
+  ArrowLeftRight,
   ArrowRight,
   ClipboardPaste,
   Columns3,
   Download,
+  Edit3,
   EyeOff,
   Plus,
   Redo2,
   Search,
   Trash2,
   Undo2,
+  UserMinus,
+  UserPlus,
   X,
 } from 'lucide-react';
 import { useErp } from '../context/ErpContext';
-import { SCHOOL_CLASS_OPTIONS, StudentColumnDef, StudentRecord, StudentStatus, toClassId } from '../types/erp';
+import { StudentColumnDef, StudentRecord, StudentStatus, toClassId } from '../types/erp';
+import { StudentRegistrationModal } from '../components/StudentRegistrationModal';
+import {
+  EditStudentModal,
+  TransferStudentModal,
+  WithdrawStudentModal,
+} from '../components/StudentActionModals';
 
 export function StudentsListPage() {
   const {
     role,
     userProfile,
+    classes,
     students,
     setStudents,
     saveStudentToCloud,
@@ -31,13 +42,13 @@ export function StudentsListPage() {
     setSelectedStudentId,
     setCurrentPage,
     showToast,
-    addAuditLog,
   } = useErp();
 
   const isTeacher = role === 'teacher';
   const assignedClassId = userProfile?.classId || '';
+  const activeClasses = useMemo(() => classes.filter((c) => !c.archived), [classes]);
   const assignedClassName =
-    SCHOOL_CLASS_OPTIONS.find((c) => c.id === assignedClassId)?.name || 'My Class';
+    classes.find((c) => c.id === assignedClassId)?.name || userProfile?.subLabel || 'My Class';
 
   const [activeSheetId, setActiveSheetId] = useState<string>('sheet-all');
   const [search, setSearch] = useState('');
@@ -58,8 +69,11 @@ export function StudentsListPage() {
   const [addColOpen, setAddColOpen] = useState(false);
   const [newColLabel, setNewColLabel] = useState('');
 
-  const [pasteModalOpen, setPasteModalOpen] = useState(false);
-  const [pasteText, setPasteText] = useState('Rahma Ali Yusuf, Grade 10-A, Morning, Ali Yusuf, +251 915 411 220');
+  const [regModalOpen, setRegModalOpen] = useState(false);
+  const [regInitialMode, setRegInitialMode] = useState<'single' | 'bulk'>('single');
+  const [editTarget, setEditTarget] = useState<StudentRecord | null>(null);
+  const [transferTarget, setTransferTarget] = useState<StudentRecord | null>(null);
+  const [withdrawTarget, setWithdrawTarget] = useState<StudentRecord | null>(null);
 
   const [renameColKey, setRenameColKey] = useState<string | null>(null);
   const [renameColVal, setRenameColVal] = useState('');
@@ -91,7 +105,15 @@ export function StudentsListPage() {
     showToast('Redid student sheet change.');
   };
 
-  const activeSheet = studentSheets.find((s) => s.id === activeSheetId) || studentSheets[0];
+  const effectiveSheets = useMemo(() => {
+    if (activeClasses.length === 0) return studentSheets;
+    return [
+      { id: 'sheet-all', name: 'All Classes', grade: 'All' },
+      ...activeClasses.map((c) => ({ id: `sheet-${c.id}`, name: c.name, grade: c.name })),
+    ];
+  }, [activeClasses, studentSheets]);
+
+  const activeSheet = effectiveSheets.find((s) => s.id === activeSheetId) || effectiveSheets[0];
 
   const visibleColumns = useMemo(() => {
     return studentColumns.filter((c) => {
@@ -195,49 +217,9 @@ export function StudentsListPage() {
     showToast(`Added custom column "${newColLabel.trim()}".`);
   };
 
-  const handlePasteImport = (e: React.FormEvent) => {
-    e.preventDefault();
-    const lines = pasteText
-      .split('\n')
-      .map((l) => l.trim())
-      .filter(Boolean);
-    if (lines.length === 0) return;
-
-    const added: StudentRecord[] = lines.map((line, i) => {
-      const parts = line.split(/[\t,]+/).map((p) => p.trim());
-      const grade = isTeacher
-        ? assignedClassName
-        : parts[1] || (activeSheet?.grade !== 'All' ? activeSheet.grade : 'Grade 10-A');
-      const shift = parts[2] === 'Afternoon' ? 'Afternoon' : 'Morning';
-      return {
-        id: `stu-paste-${Date.now()}-${i}`,
-        studentCode: `FTG-2026-0${450 + students.length + i}`,
-        fullName: parts[0] || `Student ${i + 1}`,
-        classId: isTeacher ? assignedClassId : toClassId(grade),
-        grade,
-        sheetId: activeSheet?.id || 'sheet-10a',
-        shift,
-        status: 'Active',
-        gender: 'Female',
-        dob: '2010',
-        guardianName: parts[3] || 'Guardian',
-        guardianPhone: parts[4] || '+251 915 000 000',
-        guardianRelation: 'Parent',
-        address: 'Jigjiga',
-        feeBalance: 0,
-        attendancePct: 100,
-        averageScore: 80,
-        customFields: {},
-        documents: [],
-        history: [{ date: '17 Dec 2026', event: 'Added via Paste List', by: userProfile?.displayName || 'Staff' }],
-      };
-    });
-
-    commitStudentsChange((prev) => [...added, ...prev]);
-    added.forEach((stu) => void saveStudentToCloud(stu));
-    addAuditLog(`Added ${added.length} student(s) to ${isTeacher ? assignedClassName : activeSheet?.name}`, 'Students');
-    showToast(`Added ${added.length} student(s) to ${isTeacher ? assignedClassName : 'directory'}.`);
-    setPasteModalOpen(false);
+  const handleOpenRegister = (mode: 'single' | 'bulk') => {
+    setRegInitialMode(mode);
+    setRegModalOpen(true);
   };
 
   const handleExportCsv = () => {
@@ -293,11 +275,20 @@ export function StudentsListPage() {
 
           <button
             type="button"
-            onClick={() => setPasteModalOpen(true)}
+            onClick={() => handleOpenRegister('bulk')}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded border border-[#0B3B36] bg-white hover:bg-[#FAF8F4] font-label text-label-md text-[#0B3B36] cursor-pointer"
+          >
+            <ClipboardPaste className="w-4 h-4" />
+            <span>Paste List</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleOpenRegister('single')}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded bg-[#0B3B36] hover:bg-[#134E48] text-white font-label text-label-md cursor-pointer"
           >
-            <ClipboardPaste className="w-4 h-4 text-[#E6C96A]" />
-            <span>{isTeacher ? `Add to ${assignedClassName}` : 'Paste List'}</span>
+            <UserPlus className="w-4 h-4 text-[#E6C96A]" />
+            <span>{isTeacher ? `+ Register in ${assignedClassName}` : '+ Register Student'}</span>
           </button>
         </div>
       </div>
@@ -305,7 +296,7 @@ export function StudentsListPage() {
       {/* Sheet Tabs (Admin only — Teachers are locked to their single assigned class) */}
       {!isTeacher && (
       <div className="flex items-center gap-2 overflow-x-auto pb-1">
-        {studentSheets.map((sh) => {
+        {effectiveSheets.map((sh) => {
           const active = sh.id === activeSheetId;
           return (
             <button
@@ -572,14 +563,47 @@ export function StudentsListPage() {
                             >
                               {stu.fullName}
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => void removeStudent(stu.id)}
-                              title={`Remove ${stu.fullName}`}
-                              className="p-1 text-[#94A3B8] hover:text-[#DC2626] cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                            <div className="inline-flex items-center gap-0.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => setEditTarget(stu)}
+                                title={`Edit ${stu.fullName}`}
+                                className="p-1 text-[#94A3B8] hover:text-[#0B3B36] cursor-pointer"
+                              >
+                                <Edit3 className="w-3.5 h-3.5" />
+                              </button>
+                              {!isTeacher ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => setTransferTarget(stu)}
+                                    title={`Transfer ${stu.fullName}`}
+                                    className="p-1 text-[#94A3B8] hover:text-[#0B3B36] cursor-pointer"
+                                  >
+                                    <ArrowLeftRight className="w-3.5 h-3.5" />
+                                  </button>
+                                  {stu.status !== 'Withdrawn' && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setWithdrawTarget(stu)}
+                                      title={`Withdraw ${stu.fullName}`}
+                                      className="p-1 text-[#94A3B8] hover:text-[#DC2626] cursor-pointer"
+                                    >
+                                      <UserMinus className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
+                                </>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => void removeStudent(stu.id)}
+                                  title={`Remove ${stu.fullName}`}
+                                  className="p-1 text-[#94A3B8] hover:text-[#DC2626] cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
                           </div>
                         </td>
                       );
@@ -701,34 +725,22 @@ export function StudentsListPage() {
         </div>
       )}
 
-      {/* Paste List Modal */}
-      {pasteModalOpen && (
-        <div className="fixed inset-0 bg-black/45 z-50 flex items-center justify-center p-4">
-          <form onSubmit={handlePasteImport} className="w-full max-w-lg bg-white rounded-md border border-[#E8E3D9] p-5 flex flex-col gap-4">
-            <div className="flex justify-between items-center">
-              <h3 className="font-headline text-headline-md text-[#0B3B36]">Paste Student List</h3>
-              <button type="button" onClick={() => setPasteModalOpen(false)} className="cursor-pointer"><X className="w-4 h-4" /></button>
-            </div>
-            <p className="text-body-sm text-[#667370]">
-              Paste comma or tab-separated rows: <code>Full Name, Grade, Shift, Guardian, Phone</code>
-            </p>
-            <textarea
-              rows={5}
-              value={pasteText}
-              onChange={(e) => setPasteText(e.target.value)}
-              className="px-3 py-2 rounded border border-[#E8E3D9] font-mono text-body-sm"
-            />
-            <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setPasteModalOpen(false)} className="px-4 py-2 rounded border border-[#E8E3D9] cursor-pointer">
-                Cancel
-              </button>
-              <button type="submit" className="px-4 py-2 rounded bg-[#0B3B36] text-white font-label text-label-md cursor-pointer">
-                Import Rows
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
+      {/* Unified Student Registration Modal (Single + Paste List + Login Card) */}
+      <StudentRegistrationModal
+        isOpen={regModalOpen}
+        onClose={() => setRegModalOpen(false)}
+        defaultClassId={
+          isTeacher
+            ? assignedClassId
+            : activeSheet?.grade && activeSheet.grade !== 'All'
+            ? activeClasses.find((c) => c.name === activeSheet.grade)?.id
+            : undefined
+        }
+        initialMode={regInitialMode}
+      />
+      <EditStudentModal student={editTarget} onClose={() => setEditTarget(null)} />
+      <TransferStudentModal student={transferTarget} onClose={() => setTransferTarget(null)} />
+      <WithdrawStudentModal student={withdrawTarget} onClose={() => setWithdrawTarget(null)} />
     </div>
   );
 }

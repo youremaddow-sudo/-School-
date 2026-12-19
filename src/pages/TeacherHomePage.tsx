@@ -7,13 +7,14 @@ import {
   Users,
 } from 'lucide-react';
 import { useErp } from '../context/ErpContext';
-import { SCHOOL_CLASS_OPTIONS, toClassId } from '../types/erp';
+import { toClassId } from '../types/erp';
 
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
 
 export function TeacherHomePage() {
   const {
     userProfile,
+    classes,
     students,
     attendanceRecords,
     gradebookSheets,
@@ -25,7 +26,7 @@ export function TeacherHomePage() {
 
   const myClassId = userProfile?.classId || '';
   const myClassName =
-    SCHOOL_CLASS_OPTIONS.find((c) => c.id === myClassId)?.name || myClassId || 'Unassigned';
+    classes.find((c) => c.id === myClassId)?.name || userProfile?.subLabel || myClassId || 'Unassigned';
 
   const classStudents = useMemo(
     () => students.filter((s) => (s.classId || toClassId(s.grade)) === myClassId),

@@ -10,11 +10,13 @@ import { AccountsLoginsPage } from './pages/AccountsLoginsPage';
 import { AdminDashboardPage } from './pages/AdminDashboardPage';
 import { AdmissionsPage } from './pages/AdmissionsPage';
 import { AttendancePage } from './pages/AttendancePage';
+import { ClassesManagementPage } from './pages/ClassesManagementPage';
 import { ClassesTimetablePage } from './pages/ClassesTimetablePage';
 import { ExamsGradebookPage } from './pages/ExamsGradebookPage';
 import { ExpensesClosingPage } from './pages/ExpensesClosingPage';
 import { FeesPaymentsPage } from './pages/FeesPaymentsPage';
 import { LoginPage } from './pages/LoginPage';
+import { RecycleBinPage } from './pages/RecycleBinPage';
 import { ReportsSettingsPage } from './pages/ReportsSettingsPage';
 import { StaffHrPage } from './pages/StaffHrPage';
 import { StudentPortalPage } from './pages/StudentPortalPage';
@@ -57,6 +59,9 @@ function ErpRouter() {
     case 'student_portal':
       screen = <StudentPortalPage />;
       break;
+    case 'classes':
+      screen = <ClassesManagementPage />;
+      break;
     case 'admissions':
       screen = <AdmissionsPage />;
       break;
@@ -89,6 +94,9 @@ function ErpRouter() {
       break;
     case 'accounts':
       screen = <AccountsLoginsPage />;
+      break;
+    case 'recycle_bin':
+      screen = <RecycleBinPage />;
       break;
     default:
       screen = <LoginPage />;
